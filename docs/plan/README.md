@@ -22,6 +22,32 @@ gelaufen ist (siehe CLAUDE.md: Code ist kein Beweis).
 
 Die vollständige Lückenliste von heute steht in [../LUECKEN.de.md](../LUECKEN.de.md).
 
+## Wie weit vom Ziel? (28.11.2026)
+
+Drei Stufen je Bereich: **gebaut** (Code und Tests da), **gemessen** (an echten Daten gegen das
+Vorbild), **im Einsatz geprüft** (an echten Geräten bzw. auf dem jeweiligen System). Ziel ist
+überall die dritte Stufe — und dabei mindestens so gut wie das Vorbild.
+
+| Bereich (Vorbild) | gebaut | gemessen | im Einsatz geprüft | Abstand |
+|---|---|---|---|---|
+| Astro-Stapeln (Siril) | ja | ja, 2 Kameras: weniger Rauschen, 2–4 % breitere Sterne, 2–4× langsamer | ja (Seestar, ASI294) | klein: Schärfe (Debayer) und Tempo |
+| Fokus-Stacking (Helicon, Zerene) | ja | ja, gegen focus-stack; Helicon/Zerene nicht da | ja | klein |
+| Langzeit aus Einzelbildern (Sequator) | ja | ja | ja | klein: Moduswahl, örtliche Ausrichtung |
+| HDR (Photomatix, Lightroom) | ja | ja, gegen Kamera | ja | klein: Geister nicht gemessen |
+| Camera Raw / RAW-Konverter | großteils | ja: Helligkeit, Farbe ΔE, Editor-Regler | ja | mittel: Reparatur-Pinsel, KI-Masken, Upright, Verlaufsfilter im Editor, Ebenen/Verlauf |
+| PixInsight-Werkzeuge | 50 im Arbeitsplatz | nein (PixInsight nicht da) | nein | mittel bis groß: Zuordnungsliste veraltet (07.09.: 37 voll, 35 teilweise, 25 fehlen — vor den 50 Werkzeugen) |
+| KI wie RC-Astro, GraXpert, SetiAstro | teilweise (eigenes Entrauschen; GraXpert, StarNet, Cosmic Clarity als Zusatzprogramme) | kaum: eigenes Entrauschen schlechter als klassisch | GraXpert ja | groß: freie, gute Modelle fehlen |
+| N.I.N.A.-Ersatz (Aufnahme, Ablaufplan, Autofokus, Plate-Solve, Meridian-Flip, PHD2) | ja | nur an Simulatoren und Testbildern | **nein** — kein echtes Gerät | groß, bis echte Geräte gelaufen sind |
+| N.I.N.A.-Fernsteuerung | ja | gegen echtes N.I.N.A. 3.2 (Simulator-Kamera) | teilweise | klein |
+| ASCOM Alpaca / INDI | ja | an nachgebauten Servern | nein | mittel: OmniSim/indiserver fehlen noch |
+| ASIAIR | nur Ausgabeordner beobachten | — | — | offen: keine offizielle Schnittstelle bekannt |
+| Einrichtung Windows / macOS / Linux | ja | Windows ja | macOS/Linux **nein** | mittel |
+
+**Kurz gesagt:** Die Bildverarbeitung für Fotos (Stapeln, Fokus, Langzeit, HDR, RAW) ist gebaut,
+gemessen und meist gleichauf oder besser als das Vorbild. Am weitesten entfernt sind die
+Aufnahme an echten Geräten, die KI-Werkzeuge auf RC-Astro-Niveau und der belegte Vergleich mit
+PixInsight.
+
 ## Stand 24.11.2026
 
 **An echten Daten gemessen und gut**
@@ -74,3 +100,6 @@ schreibt den Stand hier nach. Ein „mach weiter“ genügt, um den nächsten La
 3. Geschwindigkeit beim Ausrichten (ForgePix 72 s gegen Siril 36 s an der ASI294-Serie).
 4. HDR-Geister messen.
 5. KI-Werkzeuge gegen GraXpert am selben Stapel messen.
+6. PixInsight-Zuordnungsliste (`docs/PIXINSIGHT.de.md`, Stand 07.09.) gegen die 50 Arbeitsplatz-
+   Werkzeuge nachziehen — erst dann ist die Zahl „was fehlt noch“ belastbar.
+7. Alpaca/INDI an echten Simulatoren (ASCOM OmniSim, indiserver mit Simulator-Treibern).

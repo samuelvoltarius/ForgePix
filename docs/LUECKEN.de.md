@@ -18,7 +18,7 @@ Umsetzung", nicht „so gut wie das Original". Den genauen Prüfstand je Funktio
 
 | Bereich | Stand | Größte Lücke |
 |---|---|---|
-| **Aufnahme (N.I.N.A., ASIAIR)** | **fehlt fast ganz.** ForgePix verarbeitet nur, was andere aufgenommen haben (Beobachtungsordner + Live-Stack). | Keine einzige Gerätesteuerung: Kamera, Montierung, Fokussierer, Filterrad, Nachführung, Ablaufplan. |
+| **Aufnahme (N.I.N.A., ASIAIR)** | *Berichtigt 28.11.2026:* seit 23.11. **gebaut** (Alpaca, INDI, N.I.N.A.-Fernsteuerung, Ablaufplan, Autofokus, PHD2, Plate-Solve, Meridian-Flip), aber nur an Simulatoren geprüft. Stand siehe `plan/README.md`. | Kein Lauf an echten Geräten; ASIAIR ohne Schnittstelle. |
 | **Verarbeitung (PixInsight, Siril, GraXpert, SetiAstro, RC-Astro)** | **breit vorhanden**, aber vieles nur auf der Kommandozeile und nichts davon gegen die Originale gemessen. | Bedienung (Bild-Arbeitsfläche, Masken für jeden Schritt, nicht-zerstörender Verlauf) und belegte Qualität der KI-Werkzeuge. |
 | **Fotobearbeitung / Makro** | Fokus-Stacking stark; Camera-Raw-Editor vorhanden. | Keine Steuerung von Fokusschiene oder Kamera, Editor ohne Ebenen, ohne Verlauf, ohne Farbmanagement. |
 
