@@ -8,6 +8,31 @@ All notable changes to ForgePix. Format based on
 
 ## [Unreleased]
 
+### Registration: two hidden bugs fixed, sharper debayer selectable
+
+* **Fixed:** the shift-only search accepted false matches instead of refusing.
+  * A 180°-rotated field (meridian flip) gave −23 / −38 px; an 8° rotation gave 3.8 / 6.3 px.
+  * Every offset must now be confirmed on at least 30 % of the stars, and both cases are refused.
+  * Real series stay complete: IC 5146 28/28, NGC 6888 40/40, with rotation and with shift only.
+* **Fixed:** the feature-based registration did not see faint stars.
+  * The linear image went straight to 8 bit, so the star fell below one step.
+  * Its solution was confirmed with a 3 px tolerance (measured 1.2 px off).
+  * It is now stretched, refined on star centroids and confirmed at 1.5 px.
+  * Both bugs were hidden in the tests by the sensor defects built into them.
+* **New: `--astro-debayer mhc`** (GUI: Astro → Advanced → “Colour from raw data”).
+  * Malvar-He-Cutler with a star-safe hot-pixel correction in front of it. On test images it
+    finds 99–100 % of hot pixels and changes 0 star-core pixels.
+  * ASI294 series: noise like Siril, 0 black artefact dots (bilinear 171).
+  * At equal sharpness it has less noise than bilinear and Siril.
+  * Bilinear stays the default: very small, faint stars (σ 0.8 px) are detected less often
+    after it.
+* The licence notes in the “Add-on programs” window were checked first-hand:
+  * Cosmic Clarity is no longer free; its models are only allowed inside SASpro.
+  * GraXpert models are CC BY-NC-SA 4.0.
+* The exact capture gap against N.I.N.A. is documented (`docs/plan/01_AUFNAHME.md`): server mode,
+  PHD2 pause and star loss, camera cooling, autofocus and conditions in the sequence.
+  There are no redistributable free AI models for astro (`docs/plan/06_KI.md`).
+
 ### Colour accuracy measured, colour profile from a colour chart
 
 * **Measured:** ΔE 2000 on a Fuji X-T4 shot with a ColorChecker Classic

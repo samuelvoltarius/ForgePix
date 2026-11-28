@@ -93,13 +93,14 @@ ohne Rückfrage ab, misst an echten Daten, speichert und lädt Schritt für Schr
 schreibt den Stand hier nach. Ein „mach weiter“ genügt, um den nächsten Lauf zu starten.
 
 **Nächste Schritte**, in dieser Reihenfolge:
-1. Sternschonende Hotpixel-Erkennung auf den Rohdaten, danach den Debayer MHC erneut messen.
-   Er hat Siril-Schärfe, erzeugt ohne Darks aber Artefaktpunkte
-   ([../vergleich/SIRIL.md](../vergleich/SIRIL.md)).
-2. Die ASI533MC-Pro-Serie gegen Siril messen.
-3. Geschwindigkeit beim Ausrichten (ForgePix 72 s gegen Siril 36 s an der ASI294-Serie).
-4. HDR-Geister messen.
-5. KI-Werkzeuge gegen GraXpert am selben Stapel messen.
-6. PixInsight-Zuordnungsliste (`docs/PIXINSIGHT.de.md`, Stand 07.09.) gegen die 50 Arbeitsplatz-
-   Werkzeuge nachziehen — erst dann ist die Zahl „was fehlt noch“ belastbar.
-7. Alpaca/INDI an echten Simulatoren (ASCOM OmniSim, indiserver mit Simulator-Treibern).
+1. Aufnahme an Simulatoren prüfen: ASCOM Alpaca OmniSim und indiserver mit Simulator-Treibern.
+2. PHD2 robust machen: Pause/Weiter um Flip und Autofokus, Reaktion auf Sternverlust, PHD2 starten
+   und Profil wählen.
+3. Kamera steuern: Kühlung, Gain, Offset und Binning setzen. Dazu Autofokus und Bedingungen im
+   Ablaufplan.
+4. Server-Betrieb: ForgePix ohne Fenster am Teleskop.
+5. Sternsuche für sehr kleine, schwache Sterne nach MHC, danach MHC als Standard prüfen.
+6. Die ASI533MC-Pro-Serie gegen Siril messen.
+7. Eigene KI-Modelle weitertrainieren, die Szenenbank je Kamera gedeckelt. Danach gegen GraXpert
+   messen.
+8. Die PixInsight-Zuordnungsliste nachziehen.

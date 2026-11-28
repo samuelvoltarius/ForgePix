@@ -74,33 +74,29 @@ class TestFeldrotationUndWiederholung(unittest.TestCase):
                         "ein gedrehter Frame wurde abgelehnt — Feldrotation nicht behandelt")
         self.assertEqual(s.n, 2)
 
-    def test_gegenprobe_reine_verschiebung_registriert_falsch(self):
-        """Die Gegenprobe — und zugleich der schlimmere Teil des Befunds.
+    def test_gegenprobe_reine_verschiebung_lehnt_drehung_ab(self):
+        """Die Gegenprobe zum Befund der Feldrotation.
 
-        Bei 8 Grad Drehung gibt `_estimate_star_shift` nicht etwa None zurueck, sondern eine
-        VERSCHIEBUNG (gemessen: 3,8 / 6,3 px). Es lehnt den Frame also nicht ab, es registriert
-        ihn falsch — und der Stapel bekommt doppelte Sterne, ohne dass sich irgendwo etwas
-        meldet. Geprueft wird darum am Ergebnis: der Stapel mit reiner Verschiebung muss
-        deutlich schlechter zur Referenz passen als der mit Drehung.
+        Bis 28.11.2026 gab `_estimate_star_shift` bei 8 Grad Drehung nicht None zurück, sondern
+        eine VERSCHIEBUNG (gemessen: 3,8 / 6,3 px) — der Frame wurde falsch registriert, der
+        Stapel bekam doppelte Sterne, und nichts meldete sich. Seitdem muss sich jeder Versatz an
+        mindestens 30 % der Sterne bestätigen (`astro._sterne_bestaetigen`); bei 8 Grad gelingt
+        das nicht mehr, und die Aufnahme wird abgelehnt statt verschmiert. Zusätzlich bleibt
+        geprüft, dass der Stapel MIT Drehungsschätzung gut zur Referenz passt.
         """
         ref_bild = self._sternfeld()
         gedreht = self._sternfeld(winkel=8.0)
         ref_grau = astro._gray(ref_bild)
+        self.assertIsNone(astro._estimate_star_shift(ref_grau, astro._gray(gedreht)))
+        # bei sehr kleiner Drehung (Dither, Drift) findet sie weiter die Verschiebung
+        self.assertIsNotNone(astro._estimate_star_shift(ref_grau, astro._gray(self._sternfeld(winkel=0.5))))
 
-        def guete(schaetzer):
-            s = livestack.LiveStack(gewichten=False, log=_stille)
-            s.hinzufuegen(ref_bild)
-            with patch("livestack.astro._estimate_star_transform_robust", schaetzer):
-                s.hinzufuegen(gedreht)
-            e = astro._gray(s.ergebnis())
-            a, b = ref_grau.ravel() - ref_grau.mean(), e.ravel() - e.mean()
-            return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-12))
-
-        mit_drehung = guete(astro._estimate_star_transform_robust)
-        nur_schiebung = guete(astro._estimate_star_shift)
-        self.assertGreater(mit_drehung, nur_schiebung + 0.05,
-                           "mit Drehung %.3f, ohne %.3f — die Testszene dreht sich nicht genug"
-                           % (mit_drehung, nur_schiebung))
+        s = livestack.LiveStack(gewichten=False, log=_stille)
+        s.hinzufuegen(ref_bild)
+        s.hinzufuegen(gedreht)
+        e = astro._gray(s.ergebnis())
+        a, b = ref_grau.ravel() - ref_grau.mean(), e.ravel() - e.mean()
+        self.assertGreater(float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-12)), 0.9)
 
     def test_nicht_ausrichtbar_ist_endgueltig_nicht_vorlaeufig(self):
         """False heisst "entschieden", None heisst "spaeter noch einmal". Ohne diesen

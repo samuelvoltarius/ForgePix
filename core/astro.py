@@ -132,7 +132,96 @@ def _read_float(path, debayer=True):
     return f
 
 
-def debayer_float(raw, pattern, x_offset=0, y_offset=0):
+DEBAYER_VERFAHREN = ("mhc", "bilinear")
+
+# Malvar, He, Cutler (ICASSP 2004): „High-quality linear interpolation for demosaicing of
+# Bayer-patterned color images“ — die im Aufsatz veröffentlichten 5x5-Filter (Faktor 1/8).
+_MHC_G = np.array([[0, 0, -1, 0, 0], [0, 0, 2, 0, 0], [-1, 2, 4, 2, -1],
+                   [0, 0, 2, 0, 0], [0, 0, -1, 0, 0]], np.float32) / 8
+_MHC_ZEILE = np.array([[0, 0, .5, 0, 0], [0, -1, 0, -1, 0], [-1, 4, 5, 4, -1],
+                       [0, -1, 0, -1, 0], [0, 0, .5, 0, 0]], np.float32) / 8
+_MHC_SPALTE = np.ascontiguousarray(_MHC_ZEILE.T)
+_MHC_GEGEN = np.array([[0, 0, -1.5, 0, 0], [0, 2, 0, 2, 0], [-1.5, 0, 6, 0, -1.5],
+                       [0, 2, 0, 2, 0], [0, 0, -1.5, 0, 0]], np.float32) / 8
+_KREUZ = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], np.float32) / 4
+
+
+def cfa_hotpixel(raw, k=8.0, isoliert=0.2):
+    """Heiße und kalte Pixel im ROHEN Sensorbild ersetzen, bevor debayert wird.
+
+    Ein Pixel gilt als heiß (kalt), wenn es weit über (unter) seinen gleichfarbigen Nachbarn
+    liegt UND seine vier direkten Nachbarn (andere Farbe) kaum mitziehen — ein Stern ist breiter
+    als ein Pixel, dort sind auch die direkten Nachbarn hell. Ein erster Filter ohne diese
+    zweite Bedingung veränderte an Testbildern 282–677 Pixel in Sternkernen; dieser keinen,
+    bei 99–100 % gefundenen Hotpixeln (FWHM 2,0–3,5 px). Gibt (Bild, Anzahl ersetzt)."""
+    raw = np.asarray(raw, np.float32)
+    med = np.empty_like(raw)
+    for y in range(2):
+        for x in range(2):
+            med[y::2, x::2] = cv2.medianBlur(np.ascontiguousarray(raw[y::2, x::2]), 3)
+    d = raw - med
+    s = 1.4826 * float(np.median(np.abs(d))) + 1e-12
+    umgebung = cv2.medianBlur(raw, 5)
+    mit = cv2.filter2D(raw, -1, _KREUZ, borderType=cv2.BORDER_REFLECT_101) - umgebung
+    ersetzen = ((d > k * s) & (mit < isoliert * d)) | ((d < -k * s) & (mit > isoliert * d))
+    out = raw.copy()
+    out[ersetzen] = med[ersetzen]
+    return out, int(ersetzen.sum())
+
+
+def debayer_float(raw, pattern, x_offset=0, y_offset=0, verfahren=None):
+    """CFA-Rohbild zu BGR, ohne Quantisierung oder Clipping.
+
+    verfahren: "bilinear" (Standard) oder "mhc" (erst sternschonende Hotpixel-Korrektur, dann
+    Malvar-He-Cutler). Ohne Angabe gilt die Umgebungsvariable FORGEPIX_DEBAYER (so erreicht die
+    Wahl auch die Hilfsprozesse des Ausrichtens), sonst "bilinear".
+
+    Warum MHC (noch) nicht Standard ist: schwache, stark unterabgetastete Sterne (σ 0,8 px)
+    erkennt die Sternsuche danach seltener (23 von 70 statt 43) — sie sind schärfer und haben
+    dünnere Flügel, an denen die Sternsuche Fehlerpixel von Sternen unterscheidet.
+
+    Gemessen gegen Siril (docs/vergleich/SIRIL.md): bilinear glättet — weniger Rauschen, aber
+    2–4 % breitere Sterne. MHC: Sterne wie Siril, bei GLEICHER Schärfe weniger Rauschen als
+    bilinear und Siril; ohne Hotpixel-Korrektur aber 1226 schwarze Artefaktpunkte an einer
+    ASI294-Serie ohne Darks, mit ihr 0 (bilinear 171)."""
+    verfahren = verfahren or os.environ.get("FORGEPIX_DEBAYER", "bilinear")
+    if verfahren not in DEBAYER_VERFAHREN:
+        raise ForgePixFehler("Debayer-Verfahren %r unbekannt (%s)" % (verfahren, ", ".join(DEBAYER_VERFAHREN)))
+    if verfahren == "bilinear":
+        return _debayer_bilinear(raw, pattern, x_offset, y_offset)
+    raw = np.asarray(raw, np.float32)
+    if raw.ndim != 2 or min(raw.shape) < 2 or not np.isfinite(raw).all():
+        raise ForgePixFehler("Debayer benötigt ein gültiges 2D-Sensorbild ab 2 × 2 Pixeln.")
+    if pattern not in _BAYER2CV:
+        raise ForgePixFehler("Unbekanntes Bayer-Muster: %s" % pattern)
+    if min(raw.shape) < 5:
+        return _debayer_bilinear(raw, pattern, x_offset, y_offset)
+    raw, _ = cfa_hotpixel(raw)
+    tile = np.array(list(pattern)).reshape(2, 2)
+    tile = np.roll(tile, (-int(y_offset) % 2, -int(x_offset) % 2), axis=(0, 1))
+    h, w = raw.shape
+    # in float64: MHC mischt die Kanäle, und bei sehr verschiedenen Kanalpegeln (2,01 gegen 2e-8)
+    # bliebe in float32 ein Auslöschungsrest von ~1e-7 im kleinen Kanal
+    r64 = raw.astype(np.float64)
+    f = lambda k: cv2.filter2D(r64, -1, k.astype(np.float64), borderType=cv2.BORDER_REFLECT_101)
+    g_rb, zeile, spalte, gegen = f(_MHC_G), f(_MHC_ZEILE), f(_MHC_SPALTE), f(_MHC_GEGEN)
+    farbe = np.empty((h, w), "<U1")
+    rot_zeile = np.zeros((h, w), bool)
+    for y in range(2):
+        for x in range(2):
+            farbe[y::2, x::2] = tile[y, x]
+        if "R" in tile[y]:
+            rot_zeile[y::2, :] = True
+    istR, istG, istB = farbe == "R", farbe == "G", farbe == "B"
+    out = np.empty((h, w, 3), np.float32)
+    raw = r64
+    out[..., 1] = np.where(istG, raw, g_rb)
+    out[..., 2] = np.where(istR, raw, np.where(istB, gegen, np.where(rot_zeile, zeile, spalte)))
+    out[..., 0] = np.where(istB, raw, np.where(istR, gegen, np.where(~rot_zeile, zeile, spalte)))
+    return out
+
+
+def _debayer_bilinear(raw, pattern, x_offset=0, y_offset=0):
     """Bilineare CFA-Interpolation ohne Quantisierung oder Clipping, Ausgabe BGR.
 
     Bekannte Sensorwerte bleiben erhalten. Am Rand werden nur vorhandene
@@ -484,7 +573,11 @@ def _star_centroids(g, max_stars=200):
             sky = patch[radius >= 4]
             local_bg = float(np.median(sky))
             local_noise = float(np.median(np.abs(sky - local_bg))) * 1.4826
-            detected = patch - local_bg > max(5 * local_noise, floor)
+            # 3 sigma (vorher 5): ein Fehlerpixel hat gar keine Fluegel, und dass Rauschen auf
+            # allen vier Seiten zugleich ueber 3 sigma liegt, ist vernachlaessigbar selten. Mit 5
+            # sigma fielen schwache, unterabgetastete Sterne (sigma 0,8 px) nach dem schaerferen
+            # MHC-Debayer heraus: 13 von 70 erkannt statt 42 (bilinear).
+            detected = patch - local_bg > max(3 * local_noise, floor)
             # An isolated Bayer impulse has no signal beyond +/-1 pixel.
             # Require significant wings on all four sides, not a single nearby
             # noise peak or an adjacent defective sensor pixel.
@@ -533,6 +626,36 @@ def _coarse_offset_vote(ref_pts, img_pts, nbright=80, tol=2.5, min_votes=8):
     return near.mean(0)
 
 
+def _sterne_bestaetigen(ref_pts, img_pts, M, tol=2.0, anteil=0.3, mindestens=8):
+    """Bestätigt eine Ausrichtung an den Sternen selbst: nach der Abbildung müssen mindestens
+    `anteil` der Sterne des kleineren Bildes (und mindestens `mindestens`) auf einem eigenen
+    Gegenstück landen.
+
+    Warum: das Offset-Voting nimmt einen Versatz, sobald 8 von bis zu 6400 Paar-Versätzen
+    zusammenfallen. Bei 70 Sternen passiert das auch zufällig — an einem um 180° gedrehten Feld
+    (Meridian-Flip) kam so eine „Verschiebung“ von −23 / −38 px heraus statt einer Absage. In
+    den Tests war das verdeckt: dort zogen feste Sensorfehler die Stimmen auf (0, 0)."""
+    if M is None or len(ref_pts) == 0 or len(img_pts) == 0 or not np.isfinite(M).all():
+        return False
+    mapped = img_pts @ np.asarray(M)[:, :2].T + np.asarray(M)[:, 2]
+    d = np.linalg.norm(mapped[:, None, :] - ref_pts[None, :, :], axis=2)
+    naechster = d.argmin(axis=1)
+    treffer = d[np.arange(len(mapped)), naechster] < tol
+    eindeutig = len(np.unique(naechster[treffer]))
+    return eindeutig >= max(mindestens, anteil * min(len(ref_pts), len(img_pts)))
+
+
+def _fuer_merkmale(g):
+    """Lineares Graubild für ORB/SIFT in 8 bit: erst strecken. Direkt umgewandelt wird ein
+    schwacher Stern (0,001–0,004 über einem Himmel von 0,03) zu weniger als einer 8-bit-Stufe
+    und ist für den Merkmalsfinder unsichtbar."""
+    g = np.asarray(g, np.float32)
+    lo = float(np.percentile(g, 50)); hi = float(np.percentile(g, 99.9))
+    if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
+        return (np.clip(g, 0, 1) * 255).astype(np.uint8)
+    return (np.sqrt(np.clip((g - lo) / (hi - lo), 0, 1)) * 255).astype(np.uint8)
+
+
 def _estimate_star_transform(refg, img_g):
     """Translation + Feldrotation aus tatsächlichen STERNPOSITIONEN schätzen (genauer = rundere
     Sterne). Grober Versatz per Offset-Voting (robust gegen Hotpixel), dann Nearest-Neighbor-Match
@@ -556,6 +679,8 @@ def _estimate_star_transform(refg, img_g):
                                          method=cv2.RANSAC, ransacReprojThreshold=2.0)
     if M is None or (inl is not None and int(inl.sum()) < 6):
         return None
+    if not _sterne_bestaetigen(ref_pts, img_pts, M):
+        return None
     return M
 
 
@@ -564,12 +689,13 @@ def _estimate_star_shift(refg, img_g):
     (nachgeführte Montierung ohne Feldrotation). Bewusst KEINE Rotations-Schätzung: der Nutzer
     hat zugesichert, dass nur Drift/Dither vorliegt. Gibt 2x3-Translationsmatrix oder None.
 
-    **Gemessene Warnung — bei Feldrotation scheitert das hier nicht, es liegt daneben.** Bei
-    einer Drehung von 8° gab dieses Verfahren an einer Testszene kein `None` zurück, sondern
-    eine Verschiebung von 3,8 / 6,3 px. Es lehnt den Frame also nicht ab, es registriert ihn
-    falsch — der Stapel bekommt doppelte, verschmierte Sterne, und nichts meldet sich. Erst bei
-    grösseren Winkeln kommt `None`: an einer echten Serie (IC 434, Seestar S30, azimutal) ab
-    etwa dem 25. Sub, und dort fielen dann 98 % der Aufnahmen weg.
+    **Gemessene Warnung (bis 28.11.2026):** Bei einer Drehung von 8° gab dieses Verfahren an
+    einer Testszene kein `None` zurück, sondern eine Verschiebung von 3,8 / 6,3 px — der Frame
+    wurde falsch registriert statt abgelehnt; an einem um 180° gedrehten Feld ebenso (−23 / −38
+    px). Seitdem muss sich der Versatz an mindestens 30 % der Sterne bestätigen
+    (`_sterne_bestaetigen`); beide Fälle geben jetzt `None`. Bei Feldrotation fallen die
+    Aufnahmen damit weg (an IC 434, Seestar S30, azimutal: 98 %) — richtig ist dort die
+    Drehungsschätzung.
 
     Wer nicht sicher weiss, dass die Montierung parallaktisch nachführt, nimmt
     `_estimate_star_transform_robust`. Die Vorprüfung (`core/vorpruefung.py`) meldet die
@@ -580,7 +706,8 @@ def _estimate_star_shift(refg, img_g):
     off = _coarse_offset_vote(ref_pts, img_pts)
     if off is None:
         return None
-    return np.float32([[1, 0, off[0]], [0, 1, off[1]]])       # img + off ≈ ref
+    M = np.float32([[1, 0, off[0]], [0, 1, off[1]]])           # img + off ≈ ref
+    return M if _sterne_bestaetigen(ref_pts, img_pts, M) else None
 
 
 def match_stars_triangles(ref_pts, img_pts, n_use=60, tol=0.02, min_matches=6):
@@ -796,8 +923,8 @@ def _estimate_rotation(refg, img_g, detector="ORB", min_inliers=25):
     Fallback, wenn das stern-basierte Voting den Versatz nicht findet (z. B. großer Dither-Sprung
     in einen wenig überlappenden Bereich). Gibt 2x3-Matrix nur bei genügend Inliern zurück, sonst
     None — damit unsicher ausgerichtete Frames lieber verworfen als verschmiert gestackt werden."""
-    a = (np.clip(refg, 0, 1) * 255).astype(np.uint8)
-    b = (np.clip(img_g, 0, 1) * 255).astype(np.uint8)
+    a = _fuer_merkmale(refg)
+    b = _fuer_merkmale(img_g)
     # detector wirklich verdrahten: 'sift'/'akaze' auf Wunsch, sonst ORB — mit Fallback auf ORB,
     # falls das gewählte Feature im OpenCV-Build fehlt.
     det = None
@@ -838,7 +965,16 @@ def _estimate_rotation(refg, img_g, detector="ORB", min_inliers=25):
     matched = distances[np.arange(len(mapped)), nearest] < 3.0
     if len(np.unique(nearest[matched])) < 8:
         return None
-    return M
+    # An den Sternmitten verfeinern: ORB-Punkte auf schwachen Sternen sind ungenau — gemessen lag
+    # die Merkmalslösung 1,2 px daneben und wurde mit 3 px Toleranz trotzdem angenommen.
+    M2, inl2 = cv2.estimateAffinePartial2D(img_pts[matched].astype(np.float32),
+                                           ref_pts[nearest[matched]].astype(np.float32),
+                                           method=cv2.RANSAC, ransacReprojThreshold=1.5)
+    if M2 is None or inl2 is None or int(inl2.sum()) < 8:
+        return None
+    if not _sterne_bestaetigen(ref_pts, img_pts, M2, tol=1.5):
+        return None
+    return M2.astype(np.float32)
 
 
 def _compose_affine(A, B):

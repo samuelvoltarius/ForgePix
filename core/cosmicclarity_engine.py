@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
 cosmicclarity_engine.py — optionales KI-Backend für Schärfung/Dekonvolution (Seti Astro „Cosmic
-Clarity", MIT-Lizenz, https://github.com/setiastro/cosmicclarity). Freie Alternative zu BlurXTerminator.
+Clarity“). Nur aufrufen, nie mitliefern.
+
+Lizenz (selbst nachgelesen am 28.11.2026): das alte Repository github.com/setiastro/cosmicclarity
+trägt eine MIT-Lizenz für den CODE, ist aber eingestellt („deprecated … now part of Seti Astro
+Suite Pro“). Für die MODELLE gilt heute die license.txt von setiastrosuitepro: „NOT open source“,
+nur zur Nutzung INNERHALB von SASpro, persönlich und nicht kommerziell. Das ist darum keine freie
+Alternative zu BlurXTerminator mehr; ForgePix ruft nur eine beim Nutzer vorhandene Einzelversion
+auf und sagt das im Fenster „Zusatzprogramme“.
 
 ForgePix ruft die installierte Cosmic-Clarity-CLI auf (gleiches Muster wie GraXpert/Siril). Das
 Sharpen-Tool nutzt eine input/output-Ordner-Konvention im Programmverzeichnis und schreibt

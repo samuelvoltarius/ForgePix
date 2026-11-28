@@ -8,6 +8,34 @@ Alle nennenswerten Änderungen an ForgePix. Format orientiert an
 
 ## [Unreleased]
 
+### Ausrichtung: zwei verdeckte Fehler behoben, schärferer Debayer wählbar
+
+* **Fehler behoben:** Die reine Verschiebungssuche nahm falsche Treffer an, statt abzulehnen.
+  * Bei einem um 180° gedrehten Feld (Meridian-Flip) kam −23 / −38 px heraus, bei 8° Drehung
+    3,8 / 6,3 px.
+  * Jetzt muss sich jeder Versatz an mindestens 30 % der Sterne bestätigen. Beide Fälle werden
+    abgelehnt.
+  * Echte Serien bleiben vollständig: IC 5146 28/28, NGC 6888 40/40 mit Drehung und mit reiner
+    Verschiebung.
+* **Fehler behoben:** Die Merkmals-Ausrichtung sah schwache Sterne nicht.
+  * Das lineare Bild ging direkt in 8 bit, der Stern lag unter einer Stufe.
+  * Ihre Lösung wurde mit 3 px Toleranz bestätigt (gemessen 1,2 px daneben).
+  * Jetzt wird gestreckt, an Sternmitten verfeinert und mit 1,5 px bestätigt.
+  * Beide Fehler waren in den Tests von eingebauten Sensorfehlern verdeckt.
+* **Neu: `--astro-debayer mhc`** (Oberfläche: Astro → Erweitert → „Farbe aus Rohdaten“).
+  * Malvar-He-Cutler mit vorgeschalteter, sternschonender Hotpixel-Korrektur. An Testbildern
+    findet sie 99–100 % der Hotpixel und verändert 0 Sternkern-Pixel.
+  * ASI294-Serie: Rauschen wie Siril, 0 schwarze Artefaktpunkte (bilinear 171).
+  * Bei gleicher Schärfe rauscht sie weniger als bilinear und Siril.
+  * Standard bleibt bilinear: Sehr kleine, schwache Sterne (σ 0,8 px) erkennt die Sternsuche
+    danach seltener.
+* Die Lizenzhinweise im Fenster „Zusatzprogramme“ sind selbst nachgelesen:
+  * Cosmic Clarity ist nicht mehr frei, die Modelle sind nur in SASpro erlaubt.
+  * Die GraXpert-Modelle stehen unter CC BY-NC-SA 4.0.
+* Genaue Lücke der Aufnahme gegen N.I.N.A. dokumentiert (`docs/plan/01_AUFNAHME.md`): Server-Betrieb,
+  PHD2-Pause und Sternverlust, Kamerakühlung, Autofokus und Bedingungen im Ablaufplan.
+  Freie KI-Modelle für Astro gibt es keine weitergebbaren (`docs/plan/06_KI.md`).
+
 ### Farbtreue gemessen, Farbprofil aus Farbkarte
 
 * **Gemessen:** ΔE 2000 an einer Fuji-X-T4-Aufnahme mit ColorChecker Classic

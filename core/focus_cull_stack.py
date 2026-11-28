@@ -1358,6 +1358,11 @@ def main():
     ap.add_argument("--astro-ghs-sp", type=float, default=0.18,
                     help="GHS-Symmetriepunkt SP 0..1 (Pivot-Helligkeit; nur bei ghs)")
     ap.add_argument("--no-register", action="store_true", help="Astro: keine Stern-Ausrichtung")
+    ap.add_argument("--astro-debayer", choices=["bilinear", "mhc"], default="bilinear",
+                    help="Farbe aus Farbkamera-Rohdaten (FITS mit BAYERPAT): bilinear = weicher "
+                         "und rauschärmer (Standard); mhc = schärfer, wie Siril (Malvar-He-Cutler, "
+                         "mit sternschonender Hotpixel-Korrektur; erkennt sehr kleine, schwache "
+                         "Sterne beim Ausrichten seltener)")
     ap.add_argument("--astro-align", choices=["shift", "rotate"], default="rotate",
                     help="Astro-Ausrichtung: rotate=Verschiebung+Drehung, auch Meridianumschlag (Standard); "
                          "shift=nur Verschiebung für Serien ohne Drehung")
@@ -1780,6 +1785,8 @@ def main():
     ap.add_argument("--watch-settle", type=int, default=5,
                     help="Sekunden ohne Änderung, bevor gestackt wird (Default 5)")
     args = ap.parse_args()
+    # über die Umgebung, damit es auch die Hilfsprozesse des Ausrichtens erreicht (astro.debayer_float)
+    os.environ["FORGEPIX_DEBAYER"] = args.astro_debayer
 
     _NUR_AUFLISTEN = ("pixelmath_liste", "filter_liste", "blink", "farbprofil_erstellen")
     if not args.input and not any(getattr(args, n, False) for n in _NUR_AUFLISTEN):

@@ -111,3 +111,32 @@ Linux-Rechner nachgeprüft):
 * Welcher Rechner steht am Teleskop (Windows-Laptop, Mini-PC, Raspberry Pi)? Entscheidet,
   ob INDI oder ASCOM zuerst kommt.
 * Eine ASIAIR oder zwei? Soll ForgePix die ASIAIR ersetzen oder neben ihr laufen?
+
+## Genaue Lücke gegen N.I.N.A. — Prüfung des Codes am 28.11.2026
+
+Belegt an den Quelldateien. Getestet wurde **alles nur an nachgebauten Geräten**; die einzige
+Ausnahme ist die N.I.N.A.-Fernsteuerung gegen ein echtes N.I.N.A. 3.2 mit Simulator-Kamera.
+
+| Bereich | Stand | Was fehlt |
+|---|---|---|
+| **Client-Betrieb** (ForgePix steuert Geräte über das Netz) | **vorhanden** für Alpaca (HTTP, Host und Port frei, UDP-Suche Port 32227), INDI (TCP 7624), PHD2 (4400) und N.I.N.A. (1888) | Die Alpaca-Suche sendet nur an 255.255.255.255 und 127.0.0.1, nicht je Netzwerkkarte |
+| **Server-Betrieb** (ForgePix läuft ohne Fenster am Teleskop, ein anderer Rechner steuert) | **fehlt ganz** | eigener Aufnahme-Server; ForgePix als Alpaca-Gerät; Bedienung aus der Ferne. Bisher nur als Idee in `REMOTE_CAPTURE.de.md` |
+| **Kamera** | Belichten, Abbruch, Temperatur, Bild holen; Gain, Offset und Binning nur **lesen** | Kühlung setzen, Gain, Offset, Binning, ROI und Auslesemodus setzen; ZWO-SDK direkt; DSLR (gPhoto2) |
+| **Montierung** | Schwenken, Sync, Nachführung an/aus, Parken, Stundenwinkel, Pier-Seite | Entparken, Nachführraten, eigener Flip-Befehl, Polausrichtung |
+| **Fokussierer** | absolut fahren | Temperaturausgleich, Spielausgleich, Halt |
+| **Weitere Geräte** | — | Rotator, Kuppel, Flat-Panel/Abdeckung, Schalter, Wetter- und Sicherheitsmonitor (N.I.N.A. kann sie nur verbinden, nicht steuern) |
+| **PHD2** | Verbinden, Zustand, Guiding starten (mit Einschwingen), Stop, Dithern mit Warten auf `SettleDone`, Dithern alle N Lights | **Pause/Weiter** (heute Stop und Neustart), Reaktion auf Sternverlust (`StarLost`/`LockLost`), Kalibrieren, Geräte und Profil in PHD2 wählen, PHD2 selbst starten, Guiding-Statistik |
+| **Ablaufplan** | Schritte × Belichtung × Filter, mehrere Ziele und Mosaik, Anfahren und Zentrieren, Dithern, Meridian-Flip, Abbruch | Autofokus im Plan (nach Zeit, Temperatur, Filterwechsel, HFR-Anstieg); Bedingungen (Höhe, Dämmerung, Mond, Uhrzeit); Schleifen; Parken bei Unsicherheit; Fortsetzen nach Absturz; Flat-Assistent |
+| **N.I.N.A. fernsteuern** | Version, Geräte verbinden und trennen, Testbelichtung, Bildverlauf als FITS, Sequenz starten und stoppen | Montierung, Fokussierer und Filterrad direkt; Autofokus auslösen; Sequenz laden; Ereignisse per Websocket |
+| **ASIAIR** | nur Ausgabeordner beobachten und Live-Stapeln | Steuerung: keine offizielle Schnittstelle bekannt (siehe offene Frage) |
+
+**Reihenfolge, um die Lücke zu schließen:**
+1. **Echte Geräte über Simulatoren:** ASCOM Alpaca OmniSim (frei) und indiserver mit
+   Simulator-Treibern. Das prüft dieselben Wege wie echte Geräte, ohne Teleskop.
+2. **PHD2 robust:** Pause/Weiter um Flip und Autofokus herum, Reaktion auf Sternverlust, PHD2
+   starten und Profil wählen.
+3. **Kamera richtig steuern:** Kühlung, Gain, Offset und Binning setzen.
+4. **Autofokus und Bedingungen im Ablaufplan.**
+5. **Server-Betrieb:** ForgePix am Teleskop ohne Fenster, mit Bedienung vom zweiten Rechner aus.
+6. **Weitere Geräte:** Flat-Panel, Rotator, Kuppel, Sicherheitsmonitor.
+

@@ -438,6 +438,9 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
         self.astro_bg_backend.addItem(tr("eingebaut (RBF/DBE-Stil)"), "own")
         self.astro_bg_backend.addItem(tr("GraXpert"), "graxpert")
         self.astro_fits = QCheckBox(tr("Auch als FITS speichern")); self.astro_fits.setChecked(True)
+        self.astro_debayer = QComboBox()
+        self.astro_debayer.addItem(tr("Weich und rauscharm"), "bilinear")
+        self.astro_debayer.addItem(tr("Scharf (wie Siril)"), "mhc")
         self.astro_align = QComboBox()
         self.astro_align.addItem(tr("Nur Verschiebung (ohne Drehung)"), "shift")
         self.astro_align.addItem(tr("Verschiebung + Drehung (empfohlen)"), "rotate")
@@ -630,6 +633,12 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
                               "„flats“, „bias“ und wendet sie automatisch an — entfernt Amp-Glow/"
                               "Vignette ohne Handarbeit. Manuelle Felder oben haben Vorrang."), 8, 3)
         ar.addWidget(QLabel(tr("Ausrichtung")), 11, 0); ar.addWidget(self.astro_align, 11, 1, 1, 2)
+        _lbl_debayer = QLabel(tr("Farbe aus Rohdaten"))
+        ar.addWidget(_lbl_debayer, 34, 0); ar.addWidget(self.astro_debayer, 34, 1, 1, 2)
+        ar.addWidget(help_btn("Wie aus den Rohdaten einer Farbkamera (Seestar, ASI…MC) die Farben "
+                              "berechnet werden. „Scharf“ liefert Sterne wie Siril und entfernt "
+                              "einzelne Hotpixel, ohne Sterne anzufassen; „Weich“ rauscht weniger, "
+                              "die Sterne sind dafür 2–4 % breiter."), 34, 3)
         ar.addWidget(self.astro_komet, 12, 0, 1, 3)
         ar.addWidget(help_btn("Ein Komet wandert zwischen den Aufnahmen vor den Sternen. Auf die "
                               "Sterne ausgerichtet wird er zum Streifen — also genau das "
@@ -749,6 +758,7 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
             _lbl_sl, self.astro_starless_stretch, _lbl_col, self.astro_color_stretch,
             _lbl_pur, self.astro_unpurple, self.astro_synthstar, self.dark_skalieren,
             _lbl_hgd, self.astro_hg_denoise, _lbl_nk, self.astro_nebelkontrast,
+            _lbl_debayer, self.astro_debayer,
         ]
         for _w in self._astro_erweitert_widgets:
             _w.setVisible(False)
@@ -2053,7 +2063,8 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
                 args += ["--astro-starless-classic"]
             if self.astro_fits.isChecked():
                 args += ["--fits-out"]
-            args += ["--astro-align", self.astro_align.currentData()]
+            args += ["--astro-align", self.astro_align.currentData(),
+                     "--astro-debayer", self.astro_debayer.currentData()]
             if getattr(self, "astro_komet", None) is not None and self.astro_komet.isChecked():
                 args += ["--astro-komet"]
             if self.astro_cosmetic.isChecked():
