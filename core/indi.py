@@ -326,6 +326,56 @@ class Kamera(Geraet):
     def temperatur(self):
         return self._wert("CCD_TEMPERATURE", "CCD_TEMPERATURE_VALUE", warten=0.5)
 
+    def kuehlen(self, ziel_c, toleranz=1.0, max_warten=900.0, abbruch=None, takt=2.0):
+        """Kühler an, Zieltemperatur setzen, warten bis erreicht. Ohne CCD_TEMPERATURE: Fehler."""
+        import time as _t
+        s, g = self.server, self.geraet
+        if not s.hat(g, "CCD_TEMPERATURE"):
+            raise IndiFehler("%s kann seine Temperatur nicht einstellen." % g)
+        if s.hat(g, "CCD_COOLER"):
+            s.neu(g, "CCD_COOLER", {"COOLER_ON": True})
+            s.fertig(g, "CCD_COOLER", 10, "Kühler an")
+        s.neu(g, "CCD_TEMPERATURE", {"CCD_TEMPERATURE_VALUE": float(ziel_c)})
+        ende = _t.monotonic() + max_warten
+        while True:
+            ist = self.temperatur()
+            if ist is not None and abs(float(ist) - float(ziel_c)) <= toleranz:
+                return float(ist)
+            if abbruch is not None and abbruch.is_set():
+                raise IndiFehler("Kühlen abgebrochen bei %s °C" % ist)
+            if _t.monotonic() > ende:
+                raise IndiFehler("Kamera erreicht %.1f °C nicht (nach %.0f s: %s °C)" % (ziel_c, max_warten, ist))
+            _t.sleep(takt)
+
+    def kuehlung_aus(self):
+        s, g = self.server, self.geraet
+        if s.hat(g, "CCD_COOLER"):
+            s.neu(g, "CCD_COOLER", {"COOLER_OFF": True})
+            s.fertig(g, "CCD_COOLER", 10, "Kühler aus")
+
+    def _zahl_setzen(self, kandidaten, wert, was):
+        s, g = self.server, self.geraet
+        for eigenschaft, glied in kandidaten:
+            if s.hat(g, eigenschaft) and glied in s.vektor(g, eigenschaft).werte:
+                s.neu(g, eigenschaft, {glied: float(wert)})
+                s.fertig(g, eigenschaft, 10, "%s setzen" % was)
+                return s.vektor(g, eigenschaft).werte.get(glied)
+        raise IndiFehler("%s: %s lässt sich bei diesem Treiber nicht setzen" % (g, was))
+
+    def gain_setzen(self, gain):
+        return self._zahl_setzen((("CCD_CONTROLS", "Gain"), ("CCD_GAIN", "GAIN")), gain, "Gain")
+
+    def offset_setzen(self, offset):
+        return self._zahl_setzen((("CCD_CONTROLS", "Offset"), ("CCD_OFFSET", "OFFSET")), offset, "Offset")
+
+    def binning_setzen(self, binning):
+        s, g = self.server, self.geraet
+        if not s.hat(g, "CCD_BINNING"):
+            raise IndiFehler("%s kann nicht binnen" % g)
+        s.neu(g, "CCD_BINNING", {"HOR_BIN": int(binning), "VER_BIN": int(binning)})
+        s.fertig(g, "CCD_BINNING", 10, "Binning setzen")
+        return int(s.vektor(g, "CCD_BINNING").werte.get("HOR_BIN"))
+
     def belichten(self, dauer, licht=True, abbruch=None, max_warten=None, typ=None):
         """Belichten und das FITS-Bild aus dem BLOB als numpy-Array liefern."""
         from astropy.io import fits

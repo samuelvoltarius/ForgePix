@@ -26,7 +26,9 @@ from i18n import tr
 from ui.workers import _ToolWorker
 
 _TYPEN_ALPACA = (("camera", "Kamera"), ("filterwheel", "Filterrad"),
-                 ("focuser", "Fokussierer"), ("telescope", "Montierung"))
+                 ("focuser", "Fokussierer"), ("telescope", "Montierung"),
+                 ("rotator", "Rotator"), ("safetymonitor", "Sicherheitsmonitor"),
+                 ("covercalibrator", "Abdeckung / Flat-Leuchtfeld"), ("dome", "Kuppel"))
 
 
 def _vorschau_pixmap(bild, breite=480):
@@ -58,6 +60,7 @@ class AufnahmeDialog(QDialog):
         layout = QVBoxLayout(self)
         tabs = QTabWidget()
         tabs.addTab(self._seite_alpaca(), tr("Eigene Geräte (Alpaca / INDI)"))
+        tabs.addTab(self._seite_fern(), tr("ForgePix am Teleskop (Server)"))
         tabs.addTab(self._seite_nina(), tr("N.I.N.A. fernsteuern"))
         layout.addWidget(tabs, 3)
         self.vorschau = QLabel(tr("Noch keine Testaufnahme."))
@@ -70,6 +73,10 @@ class AufnahmeDialog(QDialog):
         self._nina_timer = QTimer(self)
         self._nina_timer.setInterval(15000)
         self._nina_timer.timeout.connect(self._nina_abholen)
+        self._fern_timer = QTimer(self)
+        self._fern_timer.setInterval(10000)
+        self._fern_timer.timeout.connect(self._fern_abholen)
+        self._fern_ab = 0
 
     # ------------------------------------------------------------------ Hilfen ------------
     def _schreiben(self, text):
@@ -236,6 +243,56 @@ class AufnahmeDialog(QDialog):
         k_panele.clicked.connect(self._panele_berechnen)
         k_jetzt.clicked.connect(self._jetzt_zentrieren)
 
+        # --- Kamera und Automatik --------------------------------------------------------
+        gruppe = QGroupBox(tr("Kamera und Automatik")); ga = QFormLayout(gruppe)
+        zeile = QHBoxLayout()
+        self.k_kuehlen = QCheckBox(tr("Kühlen auf"))
+        self.k_temp = QDoubleSpinBox(); self.k_temp.setRange(-40, 30); self.k_temp.setValue(-10); self.k_temp.setSuffix(" °C")
+        self.k_gain = QSpinBox(); self.k_gain.setRange(-1, 10000); self.k_gain.setValue(-1)
+        self.k_gain.setSpecialValueText(tr("unverändert"))
+        self.k_offset = QSpinBox(); self.k_offset.setRange(-1, 10000); self.k_offset.setValue(-1)
+        self.k_offset.setSpecialValueText(tr("unverändert"))
+        self.k_bin = QSpinBox(); self.k_bin.setRange(0, 4); self.k_bin.setValue(0)
+        self.k_bin.setSpecialValueText(tr("unverändert"))
+        for w in (self.k_kuehlen, self.k_temp, QLabel(tr("Gain")), self.k_gain, QLabel(tr("Offset")),
+                  self.k_offset, QLabel(tr("Binning")), self.k_bin):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Kamera"), zeile)
+        zeile = QHBoxLayout()
+        self.af_lights = QSpinBox(); self.af_lights.setRange(0, 1000); self.af_lights.setPrefix(tr("alle ")); self.af_lights.setSuffix(tr(" Lights"))
+        self.af_minuten = QSpinBox(); self.af_minuten.setRange(0, 600); self.af_minuten.setPrefix(tr("alle ")); self.af_minuten.setSuffix(" min")
+        self.af_temp = QDoubleSpinBox(); self.af_temp.setRange(0, 20); self.af_temp.setSingleStep(0.5); self.af_temp.setPrefix(tr("bei ")); self.af_temp.setSuffix(" °C")
+        self.af_filter = QCheckBox(tr("bei Filterwechsel"))
+        for w in (self.af_lights, self.af_minuten, self.af_temp, self.af_filter):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Autofokus im Plan (0 = aus)"), zeile)
+        zeile = QHBoxLayout()
+        self.b_breite = QDoubleSpinBox(); self.b_breite.setRange(-90, 90); self.b_breite.setDecimals(3); self.b_breite.setValue(50.0); self.b_breite.setSuffix(" ° N")
+        self.b_laenge = QDoubleSpinBox(); self.b_laenge.setRange(-180, 180); self.b_laenge.setDecimals(3); self.b_laenge.setValue(8.0); self.b_laenge.setSuffix(" ° O")
+        self.b_hoehe = QSpinBox(); self.b_hoehe.setRange(0, 89); self.b_hoehe.setSuffix("°")
+        self.b_hoehe.setSpecialValueText(tr("keine Mindesthöhe"))
+        self.b_daemmerung = QComboBox()
+        self.b_daemmerung.addItem(tr("Dämmerung egal"), None)
+        self.b_daemmerung.addItem(tr("ab bürgerlicher Dunkelheit"), "buergerlich")
+        self.b_daemmerung.addItem(tr("ab nautischer Dunkelheit"), "nautisch")
+        self.b_daemmerung.addItem(tr("nur astronomisch dunkel"), "astronomisch")
+        for w in (QLabel(tr("Standort")), self.b_breite, self.b_laenge, self.b_hoehe, self.b_daemmerung):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Bedingungen"), zeile)
+        zeile = QHBoxLayout()
+        self.fl_anzahl = QSpinBox(); self.fl_anzahl.setRange(1, 200); self.fl_anzahl.setValue(30)
+        self.fl_hell = QSpinBox(); self.fl_hell.setRange(0, 100000); self.fl_hell.setValue(100)
+        k_flats = QPushButton(tr("Flats automatisch"))
+        for w in (QLabel(tr("Anzahl")), self.fl_anzahl, QLabel(tr("Leuchtfeld-Helligkeit")), self.fl_hell, k_flats):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Flats (Pegel 50 %)"), zeile)
+        k_flats.clicked.connect(self._flats)
+        lay.addWidget(gruppe)
+
         lay.addWidget(QLabel(tr("Ablaufplan")))
         self.plan = QTableWidget(0, 4)
         self.plan.setHorizontalHeaderLabels([tr("Anzahl"), tr("Belichtung (s)"), tr("Typ"), tr("Filter")])
@@ -349,10 +406,10 @@ class AufnahmeDialog(QDialog):
     def _gewaehlt(self):
         server = self._server()
         m = self._modul()
-        klassen = {"camera": m.Kamera, "filterwheel": m.Filterrad,
-                   "focuser": m.Fokussierer, "telescope": m.Montierung}
-        return {typ: klassen[typ](server, box.currentData())
-                for typ, box in self.a_wahl.items() if box.currentData() is not None}
+        import aufnahmeserver
+        namen = aufnahmeserver._INDI_KLASSEN if m is indi else aufnahmeserver._ALPACA_KLASSEN
+        return {typ: getattr(m, namen[typ])(server, box.currentData())
+                for typ, box in self.a_wahl.items() if box.currentData() is not None and typ in namen}
 
     def _alpaca_verbinden(self):
         geraete = self._gewaehlt()
@@ -461,14 +518,29 @@ class AufnahmeDialog(QDialog):
 
                 def zentrierer(ra_h, dec):
                     return zentrieren.zentrieren(kamera, montierung, ra_h, dec, katalog, skala, log=lauf.log)
+            auto = self._automatik()
+            fok = self._geraete.get("focuser")
+            if auto.get("af_alle_lights") or auto.get("af_minuten") or auto.get("af_temperatur") or auto.get("af_filterwechsel"):
+                if fok is None:
+                    raise ValueError(tr("Autofokus im Plan verlangt einen verbundenen Fokussierer."))
+                auto["autofokus"] = lambda: autofokus.autofokus(kamera, fok, schritt=self.f_schritt.value(),
+                                                                punkte=self.f_punkte.value(),
+                                                                belichtung=self.f_belichtung.value(), log=lauf.log)
+                if auto.get("af_temperatur"):
+                    auto["temperatur"] = getattr(fok, "temperatur", None)
+            sicher = self._geraete.get("safetymonitor")
+            brauche_phd2 = dither or auto.get("autofokus") is not None
             lauf = aufnahme.Lauf(kamera, plan, ordner, filterrad=self._geraete.get("filterwheel"),
                                  montierung=montierung,
                                  objekt=self.a_objekt.text().strip() or None,
-                                 phd2=self._phd2() if dither else None, dither_alle=dither,
+                                 phd2=self._phd2() if (brauche_phd2 and self._phd2_gewuenscht()) else None,
+                                 dither_alle=dither,
                                  ziele=self._ziele if self.z_anfahren.isChecked() else None,
                                  zentrierer=zentrierer,
                                  meridian_minuten=self.z_meridian_min.value() if self.z_meridian.isChecked() else None,
-                                 log=self._schreiben)
+                                 sicherheit=sicher.sicher if sicher is not None else None,
+                                 log=self._schreiben, **{k: v for k, v in auto.items()
+                                                         if k not in ("kuehlen", "gain", "offset", "binning")})
         except ValueError as e:
             QMessageBox.warning(self, tr("Aufnahme steuern"), str(e))
             return
@@ -478,6 +550,13 @@ class AufnahmeDialog(QDialog):
 
         def laufen(log):
             lauf.log = log
+            if auto.get("kuehlen") is not None:
+                log(tr("Kühle auf {t:.1f} °C …").format(t=auto["kuehlen"]))
+                kamera.kuehlen(auto["kuehlen"], abbruch=lauf._abbruch)
+            for wert, fn in ((auto.get("gain"), "gain_setzen"), (auto.get("offset"), "offset_setzen"),
+                             (auto.get("binning"), "binning_setzen")):
+                if wert is not None:
+                    getattr(kamera, fn)(wert)
             return lauf.ausfuehren()
 
         def fertig(_):
@@ -487,6 +566,198 @@ class AufnahmeDialog(QDialog):
             self._lauf = lauf
             self._worker.failed.connect(lambda _m: fertig(None))
             self.a_start.setEnabled(False); self.a_stopp.setEnabled(True)
+
+    def _automatik(self):
+        """Die Einstellungen aus „Kamera und Automatik“ als Schlüsselwörter für den Lauf bzw.
+        den Server. Nicht gesetzte Werte fehlen (kein erfundener Standard)."""
+        a = {}
+        if self.k_kuehlen.isChecked():
+            a["kuehlen"] = self.k_temp.value()
+        for schluessel, w in (("gain", self.k_gain), ("offset", self.k_offset)):
+            if w.value() >= 0:
+                a[schluessel] = w.value()
+        if self.k_bin.value() > 0:
+            a["binning"] = self.k_bin.value()
+        if self.af_lights.value():
+            a["af_alle_lights"] = self.af_lights.value()
+        if self.af_minuten.value():
+            a["af_minuten"] = self.af_minuten.value()
+        if self.af_temp.value():
+            a["af_temperatur"] = self.af_temp.value()
+        if self.af_filter.isChecked():
+            a["af_filterwechsel"] = True
+        if self.b_hoehe.value() or self.b_daemmerung.currentData():
+            a["ort"] = (self.b_breite.value(), self.b_laenge.value())
+            if self.b_hoehe.value():
+                a["min_hoehe"] = self.b_hoehe.value()
+            if self.b_daemmerung.currentData():
+                a["daemmerung"] = self.b_daemmerung.currentData()
+        return a
+
+    def _phd2_gewuenscht(self):
+        return bool(self.g_host.text().strip())
+
+    def _flats(self):
+        kamera = self._geraet("camera", "Kamera")
+        ordner = self.a_ordner.text().strip()
+        if kamera is None or not ordner:
+            self._schreiben(tr("Für Flats bitte eine Kamera verbinden und einen Zielordner wählen."))
+            return
+        import flatassistent
+        lf = self._geraete.get("covercalibrator")
+        rad = self._geraete.get("filterwheel")
+        filter_ = self.plan.cellWidget(0, 3).currentData() if self.plan.rowCount() else None
+        self._im_hintergrund(
+            lambda log: flatassistent.flats(kamera, self.fl_anzahl.value(), ordner, leuchtfeld=lf,
+                                            helligkeit=self.fl_hell.value() if lf is not None else None,
+                                            filterrad=rad, filter=filter_, log=log),
+            lambda erg: self._schreiben(tr("{n} Flats mit {t:.4g} s gespeichert.").format(n=len(erg[1]), t=erg[0])))
+
+    # ------------------------------------------------------------------ ForgePix-Server ----
+    def _seite_fern(self):
+        seite = QWidget(); lay = QVBoxLayout(seite)
+        hinweis = QLabel(tr(
+            "Ein ForgePix am Teleskop-Rechner steuern, der dort ohne Fenster als Aufnahme-Server "
+            "läuft (Start dort: forgepix --aufnahme-server 0.0.0.0:11120, Token über die "
+            "Umgebungsvariable FORGEPIX_TOKEN). Plan, Kamera und Automatik kommen aus dem Reiter "
+            "„Eigene Geräte“; die Geräte selbst verbindet der Server bei sich."))
+        hinweis.setWordWrap(True); lay.addWidget(hinweis)
+        zeile = QHBoxLayout()
+        self.s_host = QLineEdit("127.0.0.1")
+        self.s_port = QSpinBox(); self.s_port.setRange(1, 65535); self.s_port.setValue(11120)
+        self.s_token = QLineEdit(); self.s_token.setEchoMode(QLineEdit.Password)
+        self.s_token.setPlaceholderText(tr("Token"))
+        suchen = QPushButton(tr("Im Netz suchen")); verbinden = QPushButton(tr("Verbinden"))
+        verbinden.setObjectName("primary")
+        for w in (QLabel(tr("Rechner")), self.s_host, QLabel(tr("Port")), self.s_port, self.s_token, suchen, verbinden):
+            zeile.addWidget(w)
+        lay.addLayout(zeile)
+        form = QFormLayout()
+        zeile = QHBoxLayout()
+        self.s_art = QComboBox(); self.s_art.addItem("ASCOM Alpaca", "alpaca"); self.s_art.addItem("INDI", "indi")
+        self.s_ghost = QLineEdit("127.0.0.1"); self.s_gport = QSpinBox(); self.s_gport.setRange(1, 65535); self.s_gport.setValue(11111)
+        for w in (self.s_art, QLabel(tr("Geräte-Rechner (aus Sicht des Servers)")), self.s_ghost, self.s_gport):
+            zeile.addWidget(w)
+        form.addRow(tr("Geräte"), zeile)
+        self.s_wahl = QLineEdit("camera=0, filterwheel=0, focuser=0, telescope=0")
+        form.addRow(tr("Auswahl (Typ=Nummer oder INDI-Name)"), self.s_wahl)
+        self.s_phd2 = QCheckBox(tr("PHD2 auf dem Teleskop-Rechner benutzen (Port 4400)"))
+        form.addRow("", self.s_phd2)
+        self.s_ordner, ordner_zeile = self._ordner_feld()
+        form.addRow(tr("Bilder hierher holen"), ordner_zeile)
+        lay.addLayout(form)
+        zeile = QHBoxLayout()
+        k_geraete = QPushButton(tr("Geräte dort verbinden"))
+        k_start = QPushButton(tr("Plan dort starten")); k_start.setObjectName("primary")
+        k_stopp = QPushButton(tr("Stopp")); k_status = QPushButton(tr("Status"))
+        k_holen = QPushButton(tr("Bilder holen"))
+        self.s_auto = QCheckBox(tr("alle 10 s holen"))
+        for w in (k_geraete, k_start, k_stopp, k_status, k_holen, self.s_auto):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        lay.addLayout(zeile)
+        self.s_status = QLabel(tr("Nicht verbunden.")); self.s_status.setWordWrap(True)
+        self.s_status.setTextFormat(Qt.PlainText)
+        lay.addWidget(self.s_status, 1)
+        suchen.clicked.connect(self._fern_suchen)
+        verbinden.clicked.connect(lambda: self._fern_befehl("status"))
+        k_status.clicked.connect(lambda: self._fern_befehl("status"))
+        k_geraete.clicked.connect(lambda: self._fern_befehl("geraete"))
+        k_start.clicked.connect(lambda: self._fern_befehl("plan"))
+        k_stopp.clicked.connect(lambda: self._fern_befehl("stopp"))
+        k_holen.clicked.connect(self._fern_abholen)
+        self.s_auto.toggled.connect(lambda an: self._fern_timer.start() if an else self._fern_timer.stop())
+        return seite
+
+    def _fern(self):
+        import aufnahmeserver
+        return aufnahmeserver.Fernsteuerung(self.s_host.text().strip(), self.s_port.value(),
+                                            token=self.s_token.text() or None)
+
+    def _fern_suchen(self):
+        import aufnahmeserver
+
+        def fertig(liste):
+            if liste:
+                self.s_host.setText(liste[0][0]); self.s_port.setValue(liste[0][1])
+            self._schreiben(tr("{n} ForgePix-Server gefunden.").format(n=len(liste)))
+        self._im_hintergrund(lambda log: aufnahmeserver.suchen(), fertig)
+
+    def _fern_wahl(self):
+        wahl = {}
+        for teil in self.s_wahl.text().split(","):
+            if "=" in teil:
+                typ, wert = (x.strip() for x in teil.split("=", 1))
+                if typ and wert:
+                    wahl[typ] = int(wert) if wert.isdigit() else wert
+        return wahl
+
+    def _fern_befehl(self, was):
+        c = self._fern()
+
+        def befehl(log):
+            if was == "geraete":
+                return c.geraete_verbinden(protokoll=self.s_art.currentData(), host=self.s_ghost.text().strip(),
+                                           port=self.s_gport.value(), geraete=self._fern_wahl(),
+                                           phd2={"port": 4400} if self.s_phd2.isChecked() else None)
+            if was == "plan":
+                schritte = [{"anzahl": s.anzahl, "belichtung": s.belichtung, "typ": s.typ, "filter": s.filter}
+                            for s in self._plan_lesen()]
+                auto = self._automatik()
+                cfg = {"schritte": schritte, "objekt": self.a_objekt.text().strip() or None,
+                       "unterordner": "".join(ch for ch in (self.a_objekt.text().strip() or "")
+                                              if ch.isalnum() or ch in " _-.") or None,
+                       "dither_alle": self.g_dither.value(),
+                       "meridian_minuten": self.z_meridian_min.value() if self.z_meridian.isChecked() else None,
+                       "ziele": self._ziele if self.z_anfahren.isChecked() else None}
+                for k in ("kuehlen", "gain", "offset", "binning", "min_hoehe", "daemmerung", "ort"):
+                    if k in auto:
+                        cfg[k] = auto[k]
+                if any(k.startswith("af_") for k in auto):
+                    cfg["autofokus"] = {"alle_lights": auto.get("af_alle_lights", 0),
+                                        "minuten": auto.get("af_minuten", 0),
+                                        "temperatur": auto.get("af_temperatur", 0),
+                                        "filterwechsel": auto.get("af_filterwechsel", False),
+                                        "schritt": self.f_schritt.value(), "punkte": self.f_punkte.value(),
+                                        "belichtung": self.f_belichtung.value()}
+                self._fern_ab = 0
+                return c.plan_starten(**cfg)
+            if was == "stopp":
+                return c.stoppen()
+            return c.status()
+
+        def fertig(antwort):
+            if isinstance(antwort, dict) and "laeuft" in antwort:
+                zeilen = [tr("Server verbunden — {stand}").format(
+                    stand=tr("Plan läuft") if antwort["laeuft"] else tr("kein Plan läuft")),
+                          tr("{f} von {g} Aufnahmen").format(f=antwort["fertig"], g=antwort["gesamt"]),
+                          tr("Geräte: {g}").format(g=", ".join(antwort["geraete"]) or "—")]
+                if antwort.get("fehler"):
+                    zeilen.append("⚠️ " + antwort["fehler"])
+                zeilen += antwort.get("meldungen", [])[-8:]
+                self.s_status.setText("\n".join(zeilen))
+            else:
+                self._schreiben(str(antwort))
+        self._im_hintergrund(befehl, fertig)
+
+    def _fern_abholen(self):
+        ordner = self.s_ordner.text().strip()
+        if not ordner:
+            self._schreiben(tr("Bitte zuerst einen Ordner zum Abholen wählen."))
+            self.s_auto.setChecked(False)
+            return
+        if self._worker is not None and self._worker.isRunning():
+            return
+        c = self._fern()
+        ab = self._fern_ab
+
+        def fertig(ergebnis):
+            pfade, self._fern_ab = ergebnis
+            self._schreiben(tr("{n} neue Bilder vom Server geholt.").format(n=len(pfade)))
+        if self._im_hintergrund(lambda log: c.neue_bilder_holen(ordner, ab), fertig) and \
+                self._ordner_uebernehmen and self.a_uebernehmen.isChecked():
+            os.makedirs(ordner, exist_ok=True)
+            self._ordner_uebernehmen(ordner)
 
     # ------------------------------------------------------------------ Montierung/Fokus/PHD2
     def _geraet(self, typ, name):
@@ -765,6 +1036,7 @@ class AufnahmeDialog(QDialog):
 
     def closeEvent(self, event):
         self._nina_timer.stop()
+        self._fern_timer.stop()
         self._indi_schliessen()
         if getattr(self, "_phd2_verbindung", None) is not None:
             self._phd2_verbindung.schliessen()

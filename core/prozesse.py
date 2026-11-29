@@ -426,7 +426,8 @@ def graxpert(a, art="Hintergrund", glaettung=0.2, log=log_print):
     negativ = float(np.mean(a < 0))
     if negativ:
         log("GraXpert: %.2f %% negative Werte werden für GraXpert auf 0 gesetzt" % (100 * negativ))
-    befehl = "background-extraction" if art == "Hintergrund" else "denoising"
+    befehl = {"Hintergrund": "background-extraction", "Entrauschen": "denoising",
+              "Schärfen (Objekt)": "deconv-obj", "Schärfen (Sterne)": "deconv-stellar"}[art]
     with tempfile.TemporaryDirectory() as d:
         return graxpert_engine.run(a, d, command=befehl, smoothing=glaettung, log=log)
 
@@ -765,8 +766,10 @@ PROZESSE = [
             masked_stretch),
     # --- externe Programme -----------------------------------------------------------------
     Prozess("graxpert", "GraXpert", "Externe Programme", "GraXpert (das Programm selbst, KI)",
-            "Hintergrund oder Entrauschen mit GraXperts eigener KI. GraXpert muss installiert sein.",
-            [Param("art", "Aufgabe", "Hintergrund", wahl=["Hintergrund", "Entrauschen"]),
+            "Hintergrund, Entrauschen oder Schärfen mit GraXperts eigener KI. GraXpert muss "
+            "installiert sein; Schärfen erst mit einer GraXpert-Version, die es kann.",
+            [Param("art", "Aufgabe", "Hintergrund",
+                   wahl=["Hintergrund", "Entrauschen", "Schärfen (Objekt)", "Schärfen (Sterne)"]),
              Param("glaettung", "Glättung (Hintergrund)", 0.2, 0.0, 1.0)], graxpert, extern=_graxpert_finden),
     Prozess("cosmic", "Cosmic Clarity: Schärfen", "Externe Programme", "SetiAstro Cosmic Clarity (das Programm selbst, KI)",
             "KI-Schärfung. Cosmic Clarity muss installiert sein.",

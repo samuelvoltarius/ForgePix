@@ -68,7 +68,7 @@ class _Geraet(BaseHTTPRequestHandler):
             ("filterwheel", "connected"): True,
             ("telescope", "rightascension"): z.get("ra", 20.5), ("telescope", "declination"): z.get("dec", 40.0),
             ("telescope", "slewing"): False, ("telescope", "tracking"): z.get("tracking", False),
-            ("telescope", "connected"): True,
+            ("telescope", "connected"): True, ("telescope", "atpark"): z.get("geparkt", False),
         }
         if (typ, methode) in (("camera", "gain"), ("camera", "offset")):
             return self._antwort(None, alpaca.NICHT_UMGESETZT, "Gain not implemented")

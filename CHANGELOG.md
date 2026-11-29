@@ -8,6 +8,68 @@ All notable changes to ForgePix. Format based on
 
 ## [Unreleased]
 
+### Capture: ForgePix as server and client, robust PHD2, camera and automation
+
+* **New: ForgePix controls ForgePix.**
+  * `--aufnahme-server [HOST:]PORT` turns ForgePix into a capture station at the telescope. A
+    second ForgePix connects as a client: tab "ForgePix at the telescope (server)".
+  * The client connects devices, starts and stops the plan, and fetches new frames.
+  * Without a token the server only listens on this computer. On the network a token of at least
+    12 characters is required. A UDP broadcast on port 32228 finds the server on the network.
+* **New: camera and automation in the sequence.**
+  * Cooling to a target temperature, gain, offset and binning.
+  * Autofocus at the start, after N lights, after minutes, on temperature change and on filter
+    change.
+  * Minimum target altitude, twilight (civil, nautical, astronomical) and an end time, using an
+    own offline sky calculation. Against astropy: sun 0.01°, M27 0.24°.
+  * If the safety monitor reports unsafe: stop PHD2, park and wait. Then unpark and slew to the
+    target again.
+  * Flat assistant: finds the exposure for half level and always switches the flat panel off
+    afterwards.
+* **New: more Alpaca devices.** Rotator, safety monitor, cover with flat panel and dome; mount
+  park, unpark and tracking rate.
+* **PHD2, measured against the real PHD2 2.6.14 with its simulator profile.** Four bugs found that
+  the own fake did not show:
+  * Calibration time counted into the settle timeout (still "Calibrating" after 270 s). There
+    are now two timeouts.
+  * PHD2 refused to dither while still settling. ForgePix now waits for that.
+  * The state stayed at its value at connect time. It now follows the events.
+  * A settle timeout or a lost guide star ("LostLock") at dither time ended the whole plan.
+    ForgePix now waits for guiding or restarts it. If neither works, it skips the dither, reports
+    and counts that, and capture continues.
+  * Result: 3 of 3 lights with a dither after every frame, LostLock included. GUIDRMS in the
+    FITS header 0.151 / 0.109 / 0.325 px. 4 frames were repeated after star loss.
+  * New: pause and resume around autofocus, and starting PHD2 from ForgePix. A frame that loses
+    the guide star is repeated or kept (selectable).
+* **Checked against the official ASCOM Alpaca simulators:** 42 of 42 checks
+  (`docs/vergleich/omnisim_pruefung.py`, report `docs/vergleich/GERAETE_SIMULATOR.md`).
+  * Gain without driver support passed raw error 1024 through. There is now a clear message, and
+    list-mode gain works too.
+* **GraXpert:** object and star sharpening selectable. If the installed version lacks it (3.0.2
+  does), ForgePix says so clearly.
+
+### Siril Python scripts: the bridge never returned a processed image
+
+Measured with Siril 1.4.2 and AutoBGE on an image with a gradient of 0.0901. Three bugs of the
+same shape: it ran through, and the result was the input image.
+
+* **Hang:** AutoBGE only switches to command-line mode when it gets at least one argument.
+  Without one it opened its Qt window under siril-cli and waited 30 minutes.
+* **Nothing changed:** With an argument it failed in `undo_save_state`, because undo is not
+  supported without a window. Siril still reported "script execution successful".
+  * The gradient stayed at 0.0900.
+  * All 12 scripts with a command-line mode use undo or an image lock.
+  * On top of that, `pyscript` does not wait for the script: the following `save` ran first.
+* **Upside down:** A loaded TIFF came back as FITS flipped, despite `ROWORDER=TOP-DOWN`. Measured
+  difference 0.498, flipped 0.00002.
+* **Now:**
+  * Window-only scripts and missing arguments are refused before starting.
+  * An unchanged image is an error, and Siril's reason is included.
+  * Output is TIFF and the right way up.
+  * `skripte()` lists all scripts with their licence per file: 91 installed, 18 can start
+    without a window. Count: 69 GPL-3.0-or-later, 9 MIT, 10 unstated.
+  * The photometry bridge (FITS in, FITS out) is not affected; measured.
+
 ### Registration: two hidden bugs fixed, sharper debayer selectable
 
 * **Fixed:** the shift-only search accepted false matches instead of refusing.

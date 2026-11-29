@@ -77,6 +77,28 @@ def _run_remote(inp, out_base, command, smoothing, gpu, rem, timeout, log):
         raise RuntimeError("scp-Download fehlgeschlagen")
 
 
+BEFEHLE = ("background-extraction", "denoising", "deconv-obj", "deconv-stellar")
+_kann_cache = {}
+
+
+def befehle(path=None):
+    """Welche Befehle die installierte GraXpert-Version kennt (aus ihrer eigenen Hilfe).
+    Dekonvolution (deconv-obj/-stellar) steht am 29.11.2026 nur im Entwicklungsstand von
+    GraXpert, nicht in der neuesten Veröffentlichung 3.0.2."""
+    cli = find_cli(path)
+    if cli is None:
+        return ()
+    if cli not in _kann_cache:
+        try:
+            hilfe = subprocess.run([cli, "-cli", "-h"], capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=120, stdin=subprocess.DEVNULL)
+            text = hilfe.stdout + hilfe.stderr
+        except (OSError, subprocess.TimeoutExpired):
+            text = ""
+        _kann_cache[cli] = tuple(b for b in BEFEHLE if b in text)
+    return _kann_cache[cli]
+
+
 def run(linear_bgr, work_dir, command="background-extraction", smoothing=0.2, gpu=False,
         path=None, remote=None, timeout=900, log=log_print):
     """`linear_bgr` (float32, HWC BGR, ~0..1) durch GraXpert schicken und das Ergebnis-Array
@@ -84,6 +106,14 @@ def run(linear_bgr, work_dir, command="background-extraction", smoothing=0.2, gp
     Arbeitet über FITS (GraXperts natives Format) — verlustfrei linear.
     remote: optionaler GPU-Host {host, bin, pass} für Beschleunigung; None = lokal (Default).
     Lokal funktioniert IMMER ohne Remote — der Spark/Remote ist reine Kür mit Fallback."""
+    if command not in BEFEHLE:
+        raise ValueError("GraXpert-Befehl %r unbekannt (%s)" % (command, ", ".join(BEFEHLE)))
+    if command.startswith("deconv") and remote is None and not _remote_from_env():
+        kann = befehle(path)
+        if kann and command not in kann:
+            raise RuntimeError("Diese GraXpert-Version kann keine Dekonvolution (%s). Sie steht bisher "
+                               "nur im Entwicklungsstand von GraXpert; sobald eine Version sie "
+                               "mitbringt, rechnet ForgePix damit." % ", ".join(kann))
     # GraXpert tauscht Daten ueber FITS aus -> ohne astropy ist das Backend nicht nutzbar.
     fits = require_astropy("das GraXpert-Backend")
     os.makedirs(work_dir, exist_ok=True)

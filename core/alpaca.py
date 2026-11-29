@@ -193,6 +193,89 @@ class Kamera(Geraet):
     def temperatur(self):
         return self.lesen_oder_none("ccdtemperature")
 
+    def _grenzen(self, minimum, maximum, wert, was):
+        lo, hi = self.lesen_oder_none(minimum), self.lesen_oder_none(maximum)
+        if lo is not None and hi is not None and not lo <= wert <= hi:
+            # nicht still auf die Grenze setzen: wer 600 verlangt, hat die Kamera nicht verstanden
+            raise AlpacaFehler("%s %r liegt außerhalb dessen, was die Kamera kann (%s … %s)"
+                               % (was, wert, lo, hi))
+
+    def kuehlen(self, ziel_c, toleranz=1.0, max_warten=900.0, abbruch=None, takt=2.0):
+        """Kühlung an, Zieltemperatur setzen und warten, bis sie auf `toleranz` erreicht ist.
+        Kann die Kamera nicht kühlen, ist das ein Fehler — keine stille Belichtung bei
+        Raumtemperatur, während der Plan −10 °C annimmt."""
+        if not self.lesen_oder_none("cansetccdtemperature"):
+            raise AlpacaFehler("Diese Kamera kann ihre Temperatur nicht einstellen.")
+        self.setzen("cooleron", CoolerOn=True)
+        self.setzen("setccdtemperature", SetCCDTemperature=float(ziel_c))
+        ende = time.monotonic() + max_warten
+        while True:
+            ist = self.temperatur()
+            if ist is not None and abs(float(ist) - float(ziel_c)) <= toleranz:
+                return float(ist)
+            if abbruch is not None and abbruch.is_set():
+                raise AlpacaFehler("Kühlen abgebrochen bei %s °C" % ist)
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Kamera erreicht %.1f °C nicht (nach %.0f s: %s °C)"
+                                   % (ziel_c, max_warten, ist))
+            time.sleep(takt)
+
+    def kuehlung_aus(self):
+        self.setzen("cooleron", CoolerOn=False)
+
+    def _wert_setzen(self, eigenschaft, liste, minimum, maximum, wert, was):
+        """Gain/Offset nach ASCOM: entweder Zahl zwischen Min und Max, oder — wenn der Treiber
+        eine Liste (Gains/Offsets) hat — der INDEX in diese Liste (Name geht auch). Kann die
+        Kamera es gar nicht (gemessen am offiziellen Alpaca-Simulator: Fehler 1024 schon beim
+        Lesen), wird das klar gesagt statt den rohen Fehlercode durchzureichen."""
+        if self.lesen_oder_none(eigenschaft) is None:
+            raise AlpacaFehler("Diese Kamera hat keinen einstellbaren %s." % was)
+        namen = self.lesen_oder_none(liste)
+        if namen:
+            if isinstance(wert, str) and not wert.isdigit():
+                if wert not in namen:
+                    raise AlpacaFehler("%s %r gibt es nicht; möglich: %s" % (was, wert, ", ".join(map(str, namen))))
+                index = namen.index(wert)
+            else:
+                index = int(wert)
+                if not 0 <= index < len(namen):
+                    raise AlpacaFehler("%s-Stufe %d gibt es nicht (0 … %d: %s)" % (was, index, len(namen) - 1,
+                                                                                ", ".join(map(str, namen))))
+            self.setzen(eigenschaft, **{eigenschaft.capitalize(): index})
+        else:
+            self._grenzen(minimum, maximum, int(wert), was)
+            self.setzen(eigenschaft, **{eigenschaft.capitalize(): int(wert)})
+        return self.lesen_oder_none(eigenschaft)
+
+    def gain_setzen(self, gain):
+        return self._wert_setzen("gain", "gains", "gainmin", "gainmax", gain, "Gain")
+
+    def offset_setzen(self, offset):
+        return self._wert_setzen("offset", "offsets", "offsetmin", "offsetmax", offset, "Offset")
+
+    def binning_setzen(self, binning):
+        b = int(binning)
+        maxbin = self.lesen_oder_none("maxbinx")
+        if b < 1 or (maxbin is not None and b > int(maxbin)):
+            raise AlpacaFehler("Binning %d geht nicht (Kamera: 1 … %s)" % (b, maxbin))
+        self.setzen("binx", BinX=b)
+        self.setzen("biny", BinY=b)
+        # Bildausschnitt auf das ganze (gebinnte) Bild — sonst bliebe der alte Ausschnitt stehen
+        breite, hoehe = self.lesen_oder_none("cameraxsize"), self.lesen_oder_none("cameraysize")
+        if breite and hoehe:
+            self.ausschnitt(0, 0, int(breite) // b, int(hoehe) // b)
+        return b
+
+    def ausschnitt(self, x, y, breite, hoehe):
+        """Bildausschnitt (ROI) in gebinnten Pixeln."""
+        for name, wert in (("startx", x), ("starty", y), ("numx", breite), ("numy", hoehe)):
+            if int(wert) < 0:
+                raise AlpacaFehler("Ausschnitt %s darf nicht negativ sein: %r" % (name, wert))
+        self.setzen("startx", StartX=int(x))
+        self.setzen("starty", StartY=int(y))
+        self.setzen("numx", NumX=int(breite))
+        self.setzen("numy", NumY=int(hoehe))
+
     def belichten(self, dauer, licht=True, abbruch=None, max_warten=None, typ=None):
         """Eine Aufnahme machen und das Bild als numpy-Array (Zeilen × Spalten) liefern.
 
@@ -258,6 +341,13 @@ class Fokussierer(Geraet):
     def position(self):
         return self.lesen("position")
 
+    def temperatur(self):
+        """Temperatur am Fokussierer (für den Autofokus nach Temperatur) oder None."""
+        return self.lesen_oder_none("temperature")
+
+    def halt(self):
+        return self.setzen("halt")
+
     def fahren(self, ziel, max_warten=120.0):
         self.setzen("move", Position=int(ziel))
         ende = time.monotonic() + max_warten
@@ -311,11 +401,130 @@ class Montierung(Geraet):
         self.setzen("tracking", Tracking=bool(an))
         return bool(self.lesen("tracking"))
 
-    def parken(self):
-        return self.setzen("park", timeout=300)
+    def parken(self, max_warten=300.0):
+        self.setzen("park", timeout=300)
+        if self.lesen_oder_none("atpark") is None:
+            return None                                  # Treiber meldet den Parkzustand nicht
+        ende = time.monotonic() + max_warten
+        while not self.lesen_oder_none("atpark"):
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Montierung meldet nach %.0f s nicht „geparkt“" % max_warten)
+            time.sleep(0.5)
+        return True
+
+    def entparken(self):
+        self.setzen("unpark")
+        return not bool(self.lesen_oder_none("atpark"))
+
+    NACHFUEHRRATEN = {"siderisch": 0, "mond": 1, "sonne": 2, "king": 3}
+
+    def nachfuehrrate(self, rate):
+        if rate not in self.NACHFUEHRRATEN:
+            raise AlpacaFehler("Nachführrate %r unbekannt (%s)" % (rate, ", ".join(self.NACHFUEHRRATEN)))
+        self.setzen("trackingrate", TrackingRate=self.NACHFUEHRRATEN[rate])
+        return rate
 
     def stopp(self):
         return self.setzen("abortslew")
+
+
+class Rotator(Geraet):
+    TYP = "rotator"
+
+    def position(self):
+        return float(self.lesen("position"))
+
+    def drehen(self, winkel, max_warten=120.0):
+        self.setzen("moveabsolute", Position=float(winkel) % 360.0)
+        ende = time.monotonic() + max_warten
+        while self.lesen("ismoving"):
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Rotator steht nach %.0f s noch nicht" % max_warten)
+            time.sleep(0.2)
+        return self.position()
+
+
+class Sicherheit(Geraet):
+    """SafetyMonitor: sagt nur „sicher“ oder „nicht sicher“ (Regen, Wolken, Wind …)."""
+    TYP = "safetymonitor"
+
+    def sicher(self):
+        return bool(self.lesen("issafe"))
+
+
+class Abdeckung(Geraet):
+    """CoverCalibrator: Staubkappe auf/zu und Flat-Leuchtfeld an/aus."""
+    TYP = "covercalibrator"
+    _KAPPE = {0: "nicht vorhanden", 1: "zu", 2: "fährt", 3: "offen", 4: "unbekannt", 5: "Fehler"}
+
+    def kappe(self):
+        return self._KAPPE.get(self.lesen_oder_none("coverstate"), "unbekannt")
+
+    def _kappe_warten(self, ziel, max_warten):
+        ende = time.monotonic() + max_warten
+        while self.kappe() != ziel:
+            if self.kappe() == "Fehler":
+                raise AlpacaFehler("Abdeckung meldet einen Fehler")
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Abdeckung ist nach %.0f s nicht „%s“ (%s)" % (max_warten, ziel, self.kappe()))
+            time.sleep(0.5)
+        return ziel
+
+    def oeffnen(self, max_warten=120.0):
+        self.setzen("opencover")
+        return self._kappe_warten("offen", max_warten)
+
+    def schliessen(self, max_warten=120.0):
+        self.setzen("closecover")
+        return self._kappe_warten("zu", max_warten)
+
+    def licht_an(self, helligkeit):
+        hoechst = self.lesen_oder_none("maxbrightness")
+        if hoechst is not None and not 0 <= int(helligkeit) <= int(hoechst):
+            raise AlpacaFehler("Helligkeit %r außerhalb 0 … %s" % (helligkeit, hoechst))
+        self.setzen("calibratoron", Brightness=int(helligkeit))
+        return int(helligkeit)
+
+    def licht_aus(self):
+        self.setzen("calibratoroff")
+
+
+class Kuppel(Geraet):
+    TYP = "dome"
+    _SPALT = {0: "offen", 1: "zu", 2: "öffnet", 3: "schließt", 4: "Fehler"}
+
+    def spalt(self):
+        return self._SPALT.get(self.lesen_oder_none("shutterstatus"), "unbekannt")
+
+    def _spalt_warten(self, ziel, max_warten):
+        ende = time.monotonic() + max_warten
+        while self.spalt() != ziel:
+            if self.spalt() == "Fehler":
+                raise AlpacaFehler("Kuppelspalt meldet einen Fehler")
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Kuppelspalt nach %.0f s nicht „%s“" % (max_warten, ziel))
+            time.sleep(0.5)
+        return ziel
+
+    def oeffnen(self, max_warten=300.0):
+        self.setzen("openshutter")
+        return self._spalt_warten("offen", max_warten)
+
+    def schliessen(self, max_warten=300.0):
+        self.setzen("closeshutter")
+        return self._spalt_warten("zu", max_warten)
+
+    def azimut(self, grad, max_warten=300.0):
+        self.setzen("slewtoazimuth", Azimuth=float(grad) % 360.0)
+        ende = time.monotonic() + max_warten
+        while self.lesen("slewing"):
+            if time.monotonic() > ende:
+                raise AlpacaFehler("Kuppel dreht nach %.0f s noch" % max_warten)
+            time.sleep(0.5)
+        return float(self.lesen("azimuth"))
+
+    def parken(self):
+        return self.setzen("park")
 
 
 def _wert(v):

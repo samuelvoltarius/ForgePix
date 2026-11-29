@@ -10,8 +10,10 @@ Kalibrierbilder (Dark/Flat/Bias) erkennt die vorhandene Header-Suche am IMAGETYP
 
 Dithern über PHD2 alle N Lights (`phd2.py`), mehrere Ziele (Mosaik-Panele) mit Zentrieren
 (`zentrieren.py`), Meridian-Flip mit Warten, Flip, Nachzentrieren und neuem Führungsstart.
-Autofokus steht in `autofokus.py`. Was hier NOCH NICHT ist (docs/plan/01): Bedingungen (Höhe,
-Dämmerung), Autofokus im Plan. Kein Qt.
+Seit 29.11.2026 außerdem: Autofokus im Plan (nach Anzahl, Zeit, Temperatur, Filterwechsel) mit
+pausierter Führung, Reaktion auf Sternverlust (Aufnahme wird wiederholt), Führungsfehler im
+FITS-Kopf, Bedingungen (Mindesthöhe, Dämmerung, Endzeit) und ein Sicherheitsmonitor (bei
+„unsicher“: Führung aus, Montierung parken, warten). Kein Qt.
 """
 import datetime as _dt
 import os
@@ -101,7 +103,10 @@ class Lauf:
 
     def __init__(self, kamera, plan, ordner, filterrad=None, montierung=None, objekt=None,
                  phd2=None, dither_alle=0, ziele=None, zentrierer=None, meridian_minuten=None,
-                 takt=10.0, log=log_print):
+                 takt=10.0, autofokus=None, af_alle_lights=0, af_minuten=0, af_temperatur=0.0,
+                 af_filterwechsel=False, temperatur=None, ort=None, min_hoehe=None,
+                 daemmerung=None, ende_utc=None, sicherheit=None, stern_verloren="wiederholen",
+                 jetzt=None, log=log_print):
         """ziele: Liste von {'name', 'ra_h', 'dec'} (z. B. Mosaik-Panele) — je Ziel wird
         hingeschwenkt, mit `zentrierer(ra_h, dec)` zentriert und der Plan abgearbeitet.
         meridian_minuten: Meridian-Flip so viele Minuten nach dem Meridian (None = aus)."""
@@ -118,6 +123,32 @@ class Lauf:
         if meridian_minuten is not None and montierung is None:
             raise ValueError("Meridian-Flip verlangt eine verbundene Montierung.")
         self.zentrierer, self.meridian_minuten, self.takt = zentrierer, meridian_minuten, float(takt)
+        # Autofokus im Plan: `autofokus()` fokussiert (z. B. autofokus.autofokus mit Kamera und
+        # Fokussierer gebunden); `temperatur()` liefert die Fokussierer-Temperatur oder None.
+        self.autofokus, self.temperatur = autofokus, temperatur
+        self.af_alle_lights, self.af_minuten = int(af_alle_lights or 0), float(af_minuten or 0)
+        self.af_temperatur, self.af_filterwechsel = float(af_temperatur or 0), bool(af_filterwechsel)
+        if (self.af_alle_lights or self.af_minuten or self.af_temperatur or self.af_filterwechsel) \
+                and autofokus is None:
+            raise ValueError("Autofokus-Auslöser gesetzt, aber kein Autofokus angegeben.")
+        if self.af_temperatur and temperatur is None:
+            raise ValueError("Autofokus nach Temperatur verlangt eine Temperaturquelle.")
+        # Bedingungen: ort = (Breite, Länge Ost) in Grad
+        self.ort, self.min_hoehe, self.daemmerung, self.ende_utc = ort, min_hoehe, daemmerung, ende_utc
+        if (min_hoehe is not None or daemmerung is not None) and ort is None:
+            raise ValueError("Höhe und Dämmerung verlangen den Standort (Breite, Länge).")
+        if daemmerung is not None:
+            import himmelsrechnung
+            if daemmerung not in himmelsrechnung.DAEMMERUNG:
+                raise ValueError("Dämmerung %r unbekannt (%s)" % (daemmerung, ", ".join(himmelsrechnung.DAEMMERUNG)))
+        self.sicherheit = sicherheit                    # callable -> True/False (SafetyMonitor)
+        if stern_verloren not in ("wiederholen", "behalten"):
+            raise ValueError("stern_verloren muss 'wiederholen' oder 'behalten' sein")
+        self.stern_verloren = stern_verloren
+        self._jetzt = jetzt or (lambda: _dt.datetime.now(_dt.timezone.utc))
+        self._af_letzt_lights, self._af_letzt_zeit, self._af_letzt_temp = 0, None, None
+        self.autofokus_laeufe, self.wiederholt, self.unsicher_pausen = 0, 0, 0
+        self._geparkt_wegen_unsicher = False
         self._geflippt = False
         self._ziel = None
         self.flips = 0
@@ -132,6 +163,42 @@ class Lauf:
     def gesamt(self):
         return sum(s.anzahl for s in self.plan) * max(1, len(self.ziele))
 
+    def _phd2_ruhig(self, was, fn):
+        """PHD2-Befehl mit Einschwingen. „Nicht zur Ruhe gekommen“ beendet die Nacht nicht —
+        es wird gemeldet und weiter belichtet (so verhält sich auch N.I.N.A.). Gemessen am echten
+        PHD2 2.6.14: ein Einschwing-Timeout hätte den Plan sonst abgebrochen."""
+        import phd2 as _phd2
+        try:
+            return fn()
+        except _phd2.Phd2Unruhig as e:
+            self.unruhig = getattr(self, "unruhig", 0) + 1
+            self.log("PHD2 %s: %s — weiter" % (was, e))
+            return None
+
+    def _dithern_robust(self):
+        """Dithern, ohne dass eine verlorene Führung die Nacht beendet. Gemessen am echten
+        PHD2 2.6.14 (Simulator): Zustand „LostLock“ zwischen zwei Aufnahmen — das Dithern wurde
+        abgelehnt und brach den ganzen Plan ab. Jetzt: warten, ob PHD2 den Stern wiederfindet,
+        sonst Führung neu starten; klappt beides nicht, Dithern auslassen und weiter."""
+        import phd2 as _phd2
+        if self.phd2.zustand() != "Guiding":
+            self.log("PHD2 führt gerade nicht (%s) — warte auf die Führung" % self.phd2.app_state)
+            try:
+                self.phd2.warten_auf_fuehrung(60)
+            except _phd2.Phd2Fehler:
+                self.log("PHD2 findet nicht von selbst zurück — Führung neu starten")
+                try:
+                    self._phd2_ruhig("beim Neustart", self.phd2.guiding_starten)
+                except _phd2.Phd2Fehler as e:
+                    self.dither_ausgelassen = getattr(self, "dither_ausgelassen", 0) + 1
+                    self.log("Dithern ausgelassen: %s" % e)
+                    return
+        try:
+            self._phd2_ruhig("beim Dithern", self.phd2.dithern)
+        except _phd2.Phd2Fehler as e:
+            self.dither_ausgelassen = getattr(self, "dither_ausgelassen", 0) + 1
+            self.log("Dithern ausgelassen: %s" % e)
+
     def _anfahren(self, ziel):
         self.log("Ziel: %s — RA %.4f h, Dec %+.4f°" % (ziel["name"], ziel["ra_h"], ziel["dec"]))
         if self.phd2 is not None:
@@ -141,7 +208,7 @@ class Lauf:
         else:
             self.montierung.schwenken(ziel["ra_h"], ziel["dec"])
         if self.phd2 is not None:
-            self.phd2.guiding_starten()
+            self._phd2_ruhig("nach dem Anfahren", self.phd2.guiding_starten)
         self._ziel, self._geflippt = ziel, False
 
     def _meridian(self, dauer):
@@ -178,7 +245,7 @@ class Lauf:
             self.log("Achtung: Pfeilerseite nach dem Flip unverändert (%s) — hat die Montierung "
                      "wirklich geflippt?" % nachher)
         if self.phd2 is not None:
-            self.phd2.guiding_starten()
+            self._phd2_ruhig("nach dem Flip", self.phd2.guiding_starten)
         self._geflippt = True
         self.flips += 1
 
@@ -201,17 +268,133 @@ class Lauf:
             self.log("Ablaufplan fertig: %d Aufnahmen in %s" % (fertig, self.ordner))
         return self.dateien
 
+    # ------------------------------------------------------------ Autofokus im Plan ------
+    def _autofokus_faellig(self, filter_gewechselt):
+        if self.autofokus is None:
+            return None
+        if filter_gewechselt and self.af_filterwechsel:
+            return "Filterwechsel"
+        if self.af_alle_lights and self._lights - self._af_letzt_lights >= self.af_alle_lights:
+            return "%d Lights seit dem letzten Fokus" % (self._lights - self._af_letzt_lights)
+        jetzt = self._jetzt()
+        if self.af_minuten and self._af_letzt_zeit is not None and \
+                (jetzt - self._af_letzt_zeit).total_seconds() / 60.0 >= self.af_minuten:
+            return "%.0f min seit dem letzten Fokus" % ((jetzt - self._af_letzt_zeit).total_seconds() / 60.0)
+        if self.af_temperatur and self._af_letzt_temp is not None:
+            t = self.temperatur()
+            if t is not None and abs(float(t) - self._af_letzt_temp) >= self.af_temperatur:
+                return "Temperatur %.1f °C (beim letzten Fokus %.1f °C)" % (t, self._af_letzt_temp)
+        return None
+
+    def _autofokus_laufen(self, grund):
+        """Fokussieren mit pausierter Führung: der Fokussierer verschiebt das Bild leicht, und
+        PHD2 würde den Stern verlieren oder falsch korrigieren."""
+        self.log("Autofokus (%s) …" % grund)
+        pausiert = False
+        if self.phd2 is not None:
+            try:
+                self.phd2.pausieren()
+                pausiert = True
+            except Exception as e:                       # nicht still: melden, weiter ohne Pause
+                self.log("PHD2 ließ sich nicht pausieren (%s) — Autofokus läuft trotzdem" % e)
+        try:
+            self.autofokus()
+        finally:
+            if pausiert:
+                self.phd2.fortsetzen()
+        self.autofokus_laeufe += 1
+        self._af_letzt_lights, self._af_letzt_zeit = self._lights, self._jetzt()
+        self._af_letzt_temp = self.temperatur() if self.temperatur is not None else None
+
+    # ------------------------------------------------------------ Bedingungen ----------
+    def _bedingungen(self, ziel):
+        """None = erfüllt, sonst der Grund, warum für dieses Ziel nicht (mehr) belichtet wird."""
+        jetzt = self._jetzt()
+        if self.ende_utc is not None and jetzt >= self.ende_utc:
+            return "Endzeit %s erreicht" % self.ende_utc.strftime("%H:%M UTC")
+        if self.ort is None:
+            return None
+        import himmelsrechnung as hr
+        breite, laenge = self.ort
+        if self.daemmerung is not None:
+            sonne = hr.sonnenhoehe_grad(jetzt, breite, laenge)
+            if sonne > hr.DAEMMERUNG[self.daemmerung]:
+                return "Sonne zu hoch (%.1f°, %s Dämmerung verlangt unter %.0f°)" % (
+                    sonne, self.daemmerung, hr.DAEMMERUNG[self.daemmerung])
+        if self.min_hoehe is not None:
+            if ziel is not None:
+                ra, dec = ziel["ra_h"], ziel["dec"]
+            elif self.montierung is not None:
+                ra, dec = self.montierung.position()
+            else:
+                return None
+            h = hr.hoehe_grad(ra, dec, jetzt, breite, laenge)
+            if h < self.min_hoehe:
+                return "Ziel zu tief (%.1f° unter der Mindesthöhe %.0f°)" % (h, self.min_hoehe)
+        return None
+
+    def _sicher_warten(self):
+        """Sicherheitsmonitor: bei „unsicher“ Führung stoppen, Montierung parken, warten bis
+        sicher (oder Abbruch). Gibt False zurück, wenn abgebrochen wurde."""
+        if self.sicherheit is None or self.sicherheit():
+            return True
+        self.unsicher_pausen += 1
+        self.log("UNSICHER laut Sicherheitsmonitor — Führung aus, Montierung parken, warten …")
+        if self.phd2 is not None:
+            try:
+                self.phd2.stoppen()
+            except Exception as e:
+                self.log("PHD2 ließ sich nicht stoppen: %s" % e)
+        if self.montierung is not None and hasattr(self.montierung, "parken"):
+            self.montierung.parken()
+            self._geparkt_wegen_unsicher = True
+        while not self.sicherheit():
+            if self._abbruch.wait(self.takt):
+                return False
+        self.log("Wieder sicher — weiter")
+        if self._geparkt_wegen_unsicher and self.montierung is not None:
+            if hasattr(self.montierung, "entparken"):
+                self.montierung.entparken()
+            if self._ziel is not None:
+                self._anfahren(self._ziel)
+            elif self.phd2 is not None:
+                self._phd2_ruhig("nach der Unsicher-Pause", self.phd2.guiding_starten)
+            self._geparkt_wegen_unsicher = False
+        return True
+
     def _plan_abarbeiten(self, info, ziel):
         objekt = (ziel or {}).get("name") or self.objekt
+        letzter_filter = None
         for schritt in self.plan:
             if self._abbruch.is_set():
                 break
+            gewechselt = False
             if schritt.filter:
                 self.log("Filter wechseln: %s" % schritt.filter)
                 self.filterrad.wechseln(schritt.filter)
-            for _ in range(schritt.anzahl):
+                gewechselt = letzter_filter is not None and schritt.filter != letzter_filter
+                letzter_filter = schritt.filter
+            if schritt.typ == "Light" and self.autofokus is not None and self._af_letzt_zeit is None:
+                self._autofokus_laufen("Planbeginn")
+            elif schritt.typ == "Light":
+                grund = self._autofokus_faellig(gewechselt)
+                if grund:
+                    self._autofokus_laufen(grund)
+            erledigt = 0
+            while erledigt < schritt.anzahl:
                 if self._abbruch.is_set():
                     break
+                if schritt.typ == "Light":
+                    if not self._sicher_warten():
+                        break
+                    grund = self._bedingungen(ziel)
+                    if grund:
+                        self.log("Ziel beendet: %s" % grund)
+                        return
+                    if erledigt:
+                        grund = self._autofokus_faellig(False)
+                        if grund:
+                            self._autofokus_laufen(grund)
                 if schritt.typ == "Light" and self.montierung is not None:
                     self._meridian(schritt.belichtung)
                     if self._abbruch.is_set():
@@ -223,18 +406,38 @@ class Lauf:
                 if self.montierung is not None and schritt.typ == "Light":
                     position = self.montierung.position()
                 beginn = _dt.datetime.now(_dt.timezone.utc)
+                fuehrung_ab = self.phd2.ereignis_stand if (self.phd2 is not None and schritt.typ == "Light") else None
                 bild = self.kamera.belichten(schritt.belichtung,
                                              licht=schritt.typ not in ("Dark", "Bias", "DarkFlat"),
                                              abbruch=self._abbruch, typ=schritt.typ)
+                if fuehrung_ab is not None and self.phd2.stern_verloren_seit(fuehrung_ab):
+                    self.log("Leitstern während der Aufnahme verloren — warte, bis PHD2 wieder führt")
+                    try:
+                        self.phd2.warten_auf_fuehrung(120)
+                    except Exception:
+                        self.log("PHD2 führt nicht von selbst wieder — Führung neu starten")
+                        self._phd2_ruhig("nach dem Sternverlust", self.phd2.guiding_starten)
+                    if self.stern_verloren == "wiederholen":
+                        self.wiederholt += 1
+                        self._nummer -= 1
+                        self.log("Aufnahme wird wiederholt (verwackelt wegen Sternverlust)")
+                        continue
                 info["temperatur"] = self.kamera.temperatur()      # je Aufnahme frisch
                 kopf = kopfdaten(info, schritt, beginn, position=position, objekt=objekt)
+                if fuehrung_ab is not None:
+                    abw = self.phd2.abweichung_seit(fuehrung_ab)
+                    if abw is not None:
+                        kopf["GUIDRMS"] = (round(abw["gesamt"], 3), "Fuehrungsfehler RMS in Pixeln (PHD2)")
+                        kopf["GUIDRMRA"] = (round(abw["ra"], 3), "RA-Anteil")
+                        kopf["GUIDRMDE"] = (round(abw["dec"], 3), "Dec-Anteil")
                 pfad = fits_schreiben(os.path.join(self.ordner, dateiname(schritt, beginn, nummer)),
                                       bild, kopf)
                 self.dateien.append(pfad)
+                erledigt += 1
                 self.log("AUFNAHME:%s" % pfad)
                 if schritt.typ == "Light":
                     self._lights += 1
                     if (self.dither_alle and self._lights % self.dither_alle == 0
                             and len(self.dateien) < self.gesamt and not self._abbruch.is_set()):
                         self.log("Dithern (nach %d Lights) …" % self._lights)
-                        self.phd2.dithern()
+                        self._dithern_robust()

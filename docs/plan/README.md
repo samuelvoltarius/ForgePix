@@ -37,9 +37,9 @@ Vorbild), **im Einsatz geprüft** (an echten Geräten bzw. auf dem jeweiligen Sy
 | Camera Raw / RAW-Konverter | großteils | ja: Helligkeit, Farbe ΔE, Editor-Regler | ja | mittel: Reparatur-Pinsel, KI-Masken, Upright, Verlaufsfilter im Editor, Ebenen/Verlauf |
 | PixInsight-Werkzeuge | 50 im Arbeitsplatz | nein (PixInsight nicht da) | nein | mittel bis groß: Zuordnungsliste veraltet (07.09.: 37 voll, 35 teilweise, 25 fehlen — vor den 50 Werkzeugen) |
 | KI wie RC-Astro, GraXpert, SetiAstro | teilweise (eigenes Entrauschen; GraXpert, StarNet, Cosmic Clarity als Zusatzprogramme) | kaum: eigenes Entrauschen schlechter als klassisch | GraXpert ja | groß: freie, gute Modelle fehlen |
-| N.I.N.A.-Ersatz (Aufnahme, Ablaufplan, Autofokus, Plate-Solve, Meridian-Flip, PHD2) | ja | nur an Simulatoren und Testbildern | **nein** — kein echtes Gerät | groß, bis echte Geräte gelaufen sind |
+| N.I.N.A.-Ersatz (Aufnahme, Ablaufplan, Autofokus, Plate-Solve, Meridian-Flip, PHD2, Kühlen/Gain/Binning, Bedingungen, Flat-Assistent, Server und Client) | ja | gegen die offiziellen Alpaca-Simulatoren (42/42) und echtes PHD2 2.6.14 | **nein** — kein echtes Gerät | mittel: echte Geräte, Mond, Polausrichtung |
 | N.I.N.A.-Fernsteuerung | ja | gegen echtes N.I.N.A. 3.2 (Simulator-Kamera) | teilweise | klein |
-| ASCOM Alpaca / INDI | ja | an nachgebauten Servern | nein | mittel: OmniSim/indiserver fehlen noch |
+| ASCOM Alpaca / INDI | ja | Alpaca gegen offizielle Simulatoren, INDI nur am Nachbau | nein | klein für Alpaca; INDI braucht einen echten indiserver (Linux) |
 | ASIAIR | nur Ausgabeordner beobachten | — | — | offen: keine offizielle Schnittstelle bekannt |
 | Einrichtung Windows / macOS / Linux | ja | Windows ja | macOS/Linux **nein** | mittel |
 
@@ -83,8 +83,12 @@ PixInsight.
   ist noch nichts gemessen. Das eigene Entrauschen liegt bisher hinter dem klassischen.
 * **Astro-Stapeln mit ASI533MC Pro:** Der Vergleich gegen Siril fehlt noch. Die ASI294MC Pro ist
   gemessen: 30 % weniger Rauschen, 4 % breitere Sterne.
-* **Aufnahme-Ablauf:** Bedingungen im Plan (Höhe, Dämmerung), Flat-Assistent, Polausrichtung,
-  Rotator, Kuppel und Flat-Panel fehlen.
+* **Aufnahme-Ablauf:** Polausrichtung und der Mond als Bedingung fehlen. Höhe, Dämmerung,
+  Flat-Assistent, Rotator, Kuppel, Flat-Panel und Server-Betrieb sind seit 29.11.2026 gebaut
+  ([../vergleich/GERAETE_SIMULATOR.md](../vergleich/GERAETE_SIMULATOR.md)).
+* **Siril-Python-Skripte:** Unter siril-cli 1.4.2 liefert keines ein bearbeitetes Bild (Siril
+  unterstützt dort kein Rückgängig, und `pyscript` wartet nicht). ForgePix meldet das jetzt,
+  statt das Eingabebild zurückzugeben.
 * **Camera Raw:** Reparatur-Pinsel, KI-Masken, automatisches Upright und Verlaufsfilter im Editor
   fehlen.
 
@@ -93,14 +97,13 @@ ohne Rückfrage ab, misst an echten Daten, speichert und lädt Schritt für Schr
 schreibt den Stand hier nach. Ein „mach weiter“ genügt, um den nächsten Lauf zu starten.
 
 **Nächste Schritte**, in dieser Reihenfolge:
-1. Aufnahme an Simulatoren prüfen: ASCOM Alpaca OmniSim und indiserver mit Simulator-Treibern.
-2. PHD2 robust machen: Pause/Weiter um Flip und Autofokus, Reaktion auf Sternverlust, PHD2 starten
-   und Profil wählen.
-3. Kamera steuern: Kühlung, Gain, Offset und Binning setzen. Dazu Autofokus und Bedingungen im
-   Ablaufplan.
-4. Server-Betrieb: ForgePix ohne Fenster am Teleskop.
-5. Sternsuche für sehr kleine, schwache Sterne nach MHC, danach MHC als Standard prüfen.
-6. Die ASI533MC-Pro-Serie gegen Siril messen.
-7. Eigene KI-Modelle weitertrainieren, die Szenenbank je Kamera gedeckelt. Danach gegen GraXpert
+1. ~~Aufnahme an Simulatoren, PHD2 robust, Kamera steuern, Bedingungen, Server-Betrieb~~
+   (29.11.2026 gebaut und geprüft). Offen davon: INDI an einem echten indiserver (Linux).
+2. Sirils eigene Vorverarbeitungs-Skripte (.ssf) im Arbeitsplatz anbieten; die Python-Skripte
+   erst, wenn Siril sie ohne Fenster laufen lässt.
+3. Mond als Bedingung, HFR-Anstieg als Autofokus-Auslöser, Polausrichtung.
+4. Sternsuche für sehr kleine, schwache Sterne nach MHC, danach MHC als Standard prüfen.
+5. Die ASI533MC-Pro-Serie gegen Siril messen.
+6. Eigene KI-Modelle weitertrainieren, die Szenenbank je Kamera gedeckelt. Danach gegen GraXpert
    messen.
-8. Die PixInsight-Zuordnungsliste nachziehen.
+7. Die PixInsight-Zuordnungsliste nachziehen.

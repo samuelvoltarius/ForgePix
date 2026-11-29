@@ -8,6 +8,68 @@ Alle nennenswerten Änderungen an ForgePix. Format orientiert an
 
 ## [Unreleased]
 
+### Aufnahme: ForgePix als Server und Client, PHD2 robust, Kamera und Automatik
+
+* **Neu: ForgePix steuert ForgePix.**
+  * `--aufnahme-server [HOST:]PORT` macht ForgePix zur Aufnahmestation am Teleskop. Ein zweites
+    ForgePix verbindet sich als Client: Reiter „ForgePix am Teleskop (Server)“.
+  * Der Client verbindet Geräte, startet und stoppt den Plan und holt neue Bilder ab.
+  * Ohne Token lauscht der Server nur auf diesem Rechner. Im Netz ist ein Token mit mindestens
+    12 Zeichen Pflicht. Im Netz findet ein Rundruf auf UDP 32228 den Server.
+* **Neu: Kamera und Automatik im Ablaufplan.**
+  * Kühlen auf eine Zieltemperatur, Gain, Offset und Binning.
+  * Autofokus zu Beginn, nach N Lights, nach Minuten, bei Temperaturänderung und bei
+    Filterwechsel.
+  * Mindesthöhe des Ziels, Dämmerung (bürgerlich, nautisch, astronomisch) und eine Endzeit, mit
+    eigener Himmelsrechnung ohne Netz. Gegen astropy: Sonne 0,01°, M27 0,24°.
+  * Ist der Sicherheitsmonitor auf „unsicher“: PHD2 stoppen, parken und warten. Danach wieder
+    entparken und neu anfahren.
+  * Flat-Assistent: sucht die Belichtung für halben Pegel und schaltet das Leuchtfeld danach
+    immer aus.
+* **Neu: weitere Alpaca-Geräte.** Rotator, Sicherheitsmonitor, Abdeckung mit Flat-Leuchtfeld und
+  Kuppel; Parken, Entparken und Nachführrate der Montierung.
+* **PHD2, gemessen am echten PHD2 2.6.14 mit Simulator-Profil.** Vier Fehler gefunden, die der
+  eigene Nachbau nicht zeigte:
+  * Die Kalibrierzeit zählte in die Einschwing-Frist (nach 270 s noch „Calibrating“). Jetzt gibt
+    es zwei Fristen.
+  * PHD2 lehnte das Dithern ab, solange es noch einschwang. Jetzt wartet ForgePix das ab.
+  * Der Zustand blieb auf dem Wert beim Verbinden stehen. Jetzt folgt er den Ereignissen.
+  * Ein Einschwing-Timeout oder ein verlorener Leitstern („LostLock“) beim Dithern beendete den
+    ganzen Plan. Jetzt wartet ForgePix auf die Führung oder startet sie neu. Klappt beides
+    nicht, lässt es das Dithern aus, meldet und zählt das, und die Aufnahmen laufen weiter.
+  * Ergebnis: 3 von 3 Lights mit Dithern nach jedem Bild, auch bei LostLock. GUIDRMS im FITS-Kopf
+    0,151 / 0,109 / 0,325 px. 4 Aufnahmen wurden wegen Sternverlust wiederholt.
+  * Neu: Pause und Fortsetzen um den Autofokus und PHD2 aus ForgePix starten. Wird der Leitstern
+    während einer Aufnahme verloren, wird sie wiederholt oder behalten (wählbar).
+* **Gegen die offiziellen ASCOM-Alpaca-Simulatoren geprüft:** 42 von 42 Prüfungen
+  (`docs/vergleich/omnisim_pruefung.py`, Bericht `docs/vergleich/GERAETE_SIMULATOR.md`).
+  * Gain ohne Treiberunterstützung gab den rohen Fehler 1024 durch. Jetzt kommt eine klare
+    Meldung, und der Listen-Gain geht auch.
+* **GraXpert:** Schärfen von Objekt und Sternen wählbar. Fehlt es in der installierten Fassung
+  (3.0.2 hat es nicht), sagt ForgePix das klar.
+
+### Siril-Python-Skripte: die Brücke lieferte nie ein bearbeitetes Bild
+
+Gemessen an Siril 1.4.2 mit AutoBGE an einem Bild mit Gradient 0,0901. Drei Fehler derselben
+Form: Es lief durch, und das Ergebnis war das Eingabebild.
+
+* **Hängen:** AutoBGE schaltet nur mit mindestens einem Argument in den Kommandozeilen-Modus.
+  Ohne Argument öffnete es unter siril-cli seine Qt-Oberfläche und wartete 30 Minuten.
+* **Nichts verändert:** Mit Argument scheiterte es an `undo_save_state`, weil Rückgängig ohne
+  Fenster nicht unterstützt wird. Siril meldete trotzdem „Script-Ausführung erfolgreich“.
+  * Der Gradient blieb 0,0900.
+  * Alle 12 Skripte mit Kommandozeilen-Modus nutzen Rückgängig oder eine Bildsperre.
+  * Dazu wartet `pyscript` nicht auf das Skript: Das folgende `save` lief schon vorher.
+* **Auf dem Kopf:** Ein geladenes TIFF kam als FITS gespiegelt zurück, trotz `ROWORDER=TOP-DOWN`.
+  Gemessene Abweichung 0,498, gespiegelt 0,00002.
+* **Jetzt:**
+  * Reine Fenster-Skripte und fehlende Argumente werden vor dem Start abgelehnt.
+  * Ein unverändertes Bild ist ein Fehler, und Sirils Grund steht dabei.
+  * Die Ausgabe ist TIFF und richtig herum.
+  * `skripte()` listet alle Skripte mit Lizenz je Datei: 91 installiert, 18 ohne Fenster
+    startbar. Zählung: 69 GPL-3.0-or-later, 9 MIT, 10 ohne Angabe.
+  * Die Photometrie-Brücke (FITS rein, FITS raus) ist nicht betroffen; nachgemessen.
+
 ### Ausrichtung: zwei verdeckte Fehler behoben, schärferer Debayer wählbar
 
 * **Fehler behoben:** Die reine Verschiebungssuche nahm falsche Treffer an, statt abzulehnen.

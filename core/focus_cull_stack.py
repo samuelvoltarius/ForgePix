@@ -19,6 +19,7 @@ import base64
 import glob
 import json
 import os
+import threading
 import shutil
 import subprocess
 import sys
@@ -1358,6 +1359,15 @@ def main():
     ap.add_argument("--astro-ghs-sp", type=float, default=0.18,
                     help="GHS-Symmetriepunkt SP 0..1 (Pivot-Helligkeit; nur bei ghs)")
     ap.add_argument("--no-register", action="store_true", help="Astro: keine Stern-Ausrichtung")
+    ap.add_argument("--aufnahme-server", metavar="[HOST:]PORT", default=None,
+                    help="ForgePix als Aufnahme-Server am Teleskop starten (ohne Fenster; ein "
+                         "anderes ForgePix oder Programm steuert ihn über HTTP). Nur HOST "
+                         "127.0.0.1 ist ohne Token erlaubt; im Netz z. B. 0.0.0.0:11120 mit Token.")
+    ap.add_argument("--server-token", default=None,
+                    help="Zugangstoken für --aufnahme-server (mind. 12 Zeichen). Besser über die "
+                         "Umgebungsvariable FORGEPIX_TOKEN, dann steht es nicht in der Prozessliste.")
+    ap.add_argument("--server-ordner", default=None,
+                    help="Ordner für die Aufnahmen des Servers (Standard: ./aufnahmen)")
     ap.add_argument("--astro-debayer", choices=["bilinear", "mhc"], default="bilinear",
                     help="Farbe aus Farbkamera-Rohdaten (FITS mit BAYERPAT): bilinear = weicher "
                          "und rauschärmer (Standard); mhc = schärfer, wie Siril (Malvar-He-Cutler, "
@@ -1788,7 +1798,8 @@ def main():
     # über die Umgebung, damit es auch die Hilfsprozesse des Ausrichtens erreicht (astro.debayer_float)
     os.environ["FORGEPIX_DEBAYER"] = args.astro_debayer
 
-    _NUR_AUFLISTEN = ("pixelmath_liste", "filter_liste", "blink", "farbprofil_erstellen")
+    _NUR_AUFLISTEN = ("pixelmath_liste", "filter_liste", "blink", "farbprofil_erstellen",
+                      "aufnahme_server")
     if not args.input and not any(getattr(args, n, False) for n in _NUR_AUFLISTEN):
         ap.error("the following arguments are required: --input")
 
@@ -1800,6 +1811,26 @@ def main():
 
     if getattr(args, "pixelmath", None):
         return _pixelmath_lauf(args)
+
+    if getattr(args, "aufnahme_server", None):
+        import aufnahmeserver
+        ziel = str(args.aufnahme_server)
+        host, _, port = ziel.rpartition(":")
+        host = host or "127.0.0.1"
+        token = args.server_token or os.environ.get("FORGEPIX_TOKEN") or None
+        try:
+            http, _station = aufnahmeserver.starten(args.server_ordner or os.path.abspath("aufnahmen"),
+                                                    host=host, port=int(port), token=token)
+        except (aufnahmeserver.ServerFehler, ValueError, OSError) as e:
+            print("Aufnahme-Server startet nicht: %s" % e, file=sys.stderr)
+            return 1
+        print("SERVER:%s:%d" % (host, http.server_address[1]), flush=True)
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            print("Aufnahme-Server beendet.")
+        http.shutdown()
+        return 0
 
     if getattr(args, "farbprofil_erstellen", None):
         import farbkarte
