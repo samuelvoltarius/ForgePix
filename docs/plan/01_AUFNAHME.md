@@ -62,7 +62,7 @@ steuert ihn im Reiter „ForgePix am Teleskop (Server)“ und holt die Bilder ab
 4. [x] **Plate-Solve und Zentrieren** (23.11.2026). Offen: blind lösen, an echter Montierung prüfen.
 5. [x] **Nachführung mit PHD2**, Dithern (23.11.2026); gegen echtes PHD2 2.6.14 geprüft, Pause um den Autofokus, Sternverlust (29.11.2026).
 6. [x] **Meridian-Flip** (23.11.2026). Offen: an echter Montierung prüfen.
-7. [x] **Bedingungen**: Höhe über Horizont, Dämmerung, Endzeit (29.11.2026). Offen: Mond.
+7. [x] **Bedingungen**: Höhe über Horizont, Dämmerung, Endzeit, Mond (29.11.2026).
 8. [x] **Flat-Assistent** (29.11.2026). Offen: an einem echten Leuchtfeld prüfen (das
    Simulatorbild hängt nicht an der Helligkeit).
 9. [x] **Eigener Aufnahme-Server** (ohne Oberfläche, am Rig), ForgePix als Client (29.11.2026).
@@ -128,7 +128,7 @@ Ausnahme ist die N.I.N.A.-Fernsteuerung gegen ein echtes N.I.N.A. 3.2 mit Simula
 | **Fokussierer** | absolut fahren, **Temperatur, Halt** | Spielausgleich |
 | **Weitere Geräte** | **Rotator, Kuppel, Abdeckung/Leuchtfeld, Sicherheitsmonitor** (29.11.2026, gegen Simulatoren) | Schalter, Wettermonitor |
 | **PHD2** | **gegen echtes PHD2 2.6.14**: starten, Profil wählen, kalibrieren, führen, Pause/Weiter, Dithern, Sternverlust, Guiding-RMS je Aufnahme | Führung beim Flip pausieren statt neu starten |
-| **Ablaufplan** | Schritte × Belichtung × Filter, mehrere Ziele und Mosaik, Anfahren und Zentrieren, Dithern, Meridian-Flip, Abbruch; **Autofokus-Auslöser, Höhe, Dämmerung, Endzeit, Parken bei „unsicher“, Flat-Assistent** | Mond, HFR-Anstieg als Auslöser; Schleifen; Fortsetzen nach Absturz |
+| **Ablaufplan** | Schritte × Belichtung × Filter, mehrere Ziele und Mosaik, Anfahren und Zentrieren, Dithern, Meridian-Flip, Abbruch; **Autofokus-Auslöser (auch HFR-Anstieg), Höhe, Dämmerung, Mond, Endzeit, Parken bei „unsicher“, Flat-Assistent** | Schleifen; Fortsetzen nach Absturz |
 | **N.I.N.A. fernsteuern** | Version, Geräte verbinden und trennen, Testbelichtung, Bildverlauf als FITS, Sequenz starten und stoppen | Montierung, Fokussierer und Filterrad direkt; Autofokus auslösen; Sequenz laden; Ereignisse per Websocket |
 | **ASIAIR** | nur Ausgabeordner beobachten und Live-Stapeln | Steuerung: keine offizielle Schnittstelle bekannt (siehe offene Frage) |
 
@@ -136,7 +136,7 @@ Ausnahme ist die N.I.N.A.-Fernsteuerung gegen ein echtes N.I.N.A. 3.2 mit Simula
 Liste sind gebaut und gegen Simulatoren bzw. echtes PHD2 geprüft):
 1. **INDI an einem echten indiserver** mit Simulator-Treibern (braucht Linux: Pi oder Spark).
 2. **Echte Geräte:** ASI294MC Pro, Montierung, EAF und EFW an Alfreds Rig.
-3. **Mond als Bedingung, HFR-Anstieg als Autofokus-Auslöser, Fortsetzen nach Absturz.**
+3. **Fortsetzen nach Absturz.** (Mond und HFR-Auslöser seit 29.11.2026 gebaut.)
 4. **Polausrichtung.**
 5. **ASIAIR:** keine offizielle Schnittstelle; bleibt beim Beobachten des Ausgabeordners.
 

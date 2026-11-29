@@ -8,6 +8,34 @@ Alle nennenswerten Änderungen an ForgePix. Format orientiert an
 
 ## [Unreleased]
 
+### Aufnahme: Mond, Autofokus bei steigender HFR, alles im Fenster und am Server
+
+* **Neu: Mond als Bedingung.** Höchste Mondhöhe, kleinster Abstand zum Ziel, höchste
+  Beleuchtung. Das gilt nur, solange der Mond aufgegangen ist.
+  * Die eigene Rechnung braucht kein Netz.
+  * Gegen astropy an 200 Zeitpunkten 2025–2027: Ort Median 0,085° (95 %: 0,22°), Höhe Median
+    0,05° (95 %: 0,14°), Beleuchtung höchstens 0,002 daneben.
+  * Ohne Parallaxe läge die Höhe 0,84° daneben.
+* **Neu: Autofokus, wenn die Sterne größer werden** (HFR-Anstieg in Prozent).
+  * Verglichen wird der Median der letzten 3 Aufnahmen mit dem der ersten 3 nach dem Fokus. Die
+    HFR steht im FITS-Kopf.
+  * An echten Serien gemessen:
+    * ASI294 M27 driftet von 1,75 auf 1,95 px und hat einen Ausreißer mit 4,15 px.
+    * Seestar IC 5146 streut ±10 %.
+    * Mit 15 % gab es an beiden keine Fehlauslösung. Künstliche Unschärfe ab Bild 13 löste nach
+      Bild 14 aus. Mit 10 % hätte M27 bei der Drift ausgelöst.
+  * Aufnahmen ohne messbare Sterne zählen nicht. Kein Platzhalter kommt in den Vergleich.
+* **Im Fenster ergänzt, was der Ablaufplan schon konnte:**
+  * Endzeit (Ortszeit, die Sommerzeit des Zieltags wird beachtet).
+  * Was bei Sternverlust geschieht: Aufnahme wiederholen oder behalten.
+* **Server:** Mond, HFR-Auslöser, Sternverlust und Endzeit werden durchgereicht.
+  * Neue Direktbefehle für Kuppel (auf, zu, Azimut, parken) und Leuchtfeld (an, aus).
+  * Alle 15 Direktbefehle haben jetzt Knöpfe im Client und gehen gegen die
+    ASCOM-Alpaca-Simulatoren durch.
+* **Tests:** Jeder Parameter des Ablaufplans muss im Fenster und im Server vorkommen, jede
+  Server-Aktion braucht einen Knopf. Gegenprobe: Ein neuer Parameter, der nur im Kern steht,
+  lässt den Test fallen.
+
 ### Oberfläche: jede Funktion erreichbar
 
 Abgezählt: 44 von 184 Schaltern der Kommandozeile waren aus der Oberfläche nicht erreichbar.

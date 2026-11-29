@@ -103,7 +103,7 @@ schreibt den Stand hier nach. Ein „mach weiter“ genügt, um den nächsten La
    Lauf mit echten Flats. Seit 29.11. ist jeder Schalter der Kommandozeile auch in der Oberfläche
    (`tests/test_gui_abdeckung.py` hält das fest). Die Python-Skripte erst, wenn
    Siril sie ohne Fenster laufen lässt.
-3. Mond als Bedingung, HFR-Anstieg als Autofokus-Auslöser, Polausrichtung.
+3. ~~Mond als Bedingung, HFR-Anstieg als Autofokus-Auslöser~~ (29.11.2026, gemessen). Offen: Polausrichtung.
 4. Sternsuche für sehr kleine, schwache Sterne nach MHC, danach MHC als Standard prüfen.
 5. Die ASI533MC-Pro-Serie gegen Siril messen.
 6. Eigene KI-Modelle weitertrainieren, die Szenenbank je Kamera gedeckelt. Danach gegen GraXpert

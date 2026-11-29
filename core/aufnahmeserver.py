@@ -167,6 +167,7 @@ class Aufnahmestation:
                                                         log=self.log),
                       af_alle_lights=int(af.get("alle_lights", 0)), af_minuten=float(af.get("minuten", 0)),
                       af_temperatur=float(af.get("temperatur", 0)), af_filterwechsel=bool(af.get("filterwechsel")),
+                      af_hfr_anstieg=float(af.get("hfr_anstieg", 0)),
                       temperatur=(fok.temperatur if hasattr(fok, "temperatur") else None))
         sicher = self.geraete.get("safetymonitor")
         ende = cfg.get("ende_utc")
@@ -177,6 +178,9 @@ class Aufnahmestation:
                 ziele=cfg.get("ziele"), meridian_minuten=cfg.get("meridian_minuten"),
                 ort=tuple(cfg["ort"]) if cfg.get("ort") else None, min_hoehe=cfg.get("min_hoehe"),
                 daemmerung=cfg.get("daemmerung"),
+                mond_max_hoehe=cfg.get("mond_max_hoehe"), mond_min_abstand=cfg.get("mond_min_abstand"),
+                mond_max_beleuchtung=cfg.get("mond_max_beleuchtung"),
+                stern_verloren=cfg.get("stern_verloren") or "wiederholen",
                 ende_utc=_dt.datetime.fromisoformat(ende) if ende else None,
                 sicherheit=sicher.sicher if sicher is not None else None, log=self.log, **kw)
         except ValueError as e:
@@ -230,6 +234,13 @@ class Aufnahmestation:
         "drehen": ("rotator", lambda g, a: g.drehen(float(a["winkel"]))),
         "kappe_auf": ("covercalibrator", lambda g, a: g.oeffnen()),
         "kappe_zu": ("covercalibrator", lambda g, a: g.schliessen()),
+        # Kuppel und Leuchtfeld: die Geräte konnten es, der Server bot es nicht an (29.11.2026)
+        "licht_an": ("covercalibrator", lambda g, a: g.licht_an(int(a["helligkeit"]))),
+        "licht_aus": ("covercalibrator", lambda g, a: g.licht_aus()),
+        "kuppel_auf": ("dome", lambda g, a: g.oeffnen()),
+        "kuppel_zu": ("dome", lambda g, a: g.schliessen()),
+        "kuppel_azimut": ("dome", lambda g, a: g.azimut(float(a["grad"]))),
+        "kuppel_parken": ("dome", lambda g, a: g.parken()),
     }
 
     def aktion(self, cfg):

@@ -103,6 +103,19 @@ import atexit as _atexit                                # mit dem Programm endet
 _atexit.register(_server_beenden)
 
 
+def _naechste_ortszeit_utc(stunde, minute, jetzt=None):
+    """Die nächste Ortszeit HH:MM (heute oder, wenn schon vorbei, morgen) als UTC-Zeitpunkt.
+    „Ende um 05:00“ heißt in der Nacht davor eingestellt: der Morgen danach."""
+    import datetime as dt
+    # ohne Zeitzone rechnen: astimezone() wendet die Sommerzeit des ZIELtags an (mit festem
+    # Versatz läge „05:00“ in der Umstellungsnacht eine Stunde daneben)
+    jetzt = jetzt or dt.datetime.now()
+    ziel = jetzt.replace(hour=stunde, minute=minute, second=0, microsecond=0)
+    if ziel <= jetzt:
+        ziel += dt.timedelta(days=1)
+    return ziel.astimezone(dt.timezone.utc)
+
+
 def _vorschau_pixmap(bild, breite=480):
     """Rohbild (uint16, ggf. Bayer) gestreckt als Graustufen-Vorschau."""
     import astro
@@ -336,7 +349,11 @@ class AufnahmeDialog(QDialog):
         self.af_minuten = QSpinBox(); self.af_minuten.setRange(0, 600); self.af_minuten.setPrefix(tr("alle ")); self.af_minuten.setSuffix(" min")
         self.af_temp = QDoubleSpinBox(); self.af_temp.setRange(0, 20); self.af_temp.setSingleStep(0.5); self.af_temp.setPrefix(tr("bei ")); self.af_temp.setSuffix(" °C")
         self.af_filter = QCheckBox(tr("bei Filterwechsel"))
-        for w in (self.af_lights, self.af_minuten, self.af_temp, self.af_filter):
+        self.af_hfr = QSpinBox(); self.af_hfr.setRange(0, 200); self.af_hfr.setPrefix(tr("bei HFR +")); self.af_hfr.setSuffix(" %")
+        self.af_hfr.setToolTip(tr("Autofokus, wenn die Sterne um so viel größer geworden sind: Median der letzten "
+                                  "3 Aufnahmen gegen die ersten 3 nach dem Fokus. An zwei echten Serien "
+                                  "gemessen: 15 % löste bei Unschärfe nach 1–2 Bildern aus, ohne sie nie."))
+        for w in (self.af_lights, self.af_minuten, self.af_temp, self.af_filter, self.af_hfr):
             zeile.addWidget(w)
         zeile.addStretch(1)
         ga.addRow(tr("Autofokus im Plan (0 = aus)"), zeile)
@@ -354,6 +371,31 @@ class AufnahmeDialog(QDialog):
             zeile.addWidget(w)
         zeile.addStretch(1)
         ga.addRow(tr("Bedingungen"), zeile)
+        # Mond: −1 = egal. Gilt nur, solange der Mond über dem Horizont steht.
+        zeile = QHBoxLayout()
+        self.m_hoehe = QSpinBox(); self.m_hoehe.setRange(-1, 89); self.m_hoehe.setValue(-1)
+        self.m_hoehe.setSpecialValueText(tr("Mondhöhe egal")); self.m_hoehe.setPrefix(tr("höchstens ")); self.m_hoehe.setSuffix("°")
+        self.m_abstand = QSpinBox(); self.m_abstand.setRange(-1, 180); self.m_abstand.setValue(-1)
+        self.m_abstand.setSpecialValueText(tr("Abstand egal")); self.m_abstand.setPrefix(tr("mindestens ")); self.m_abstand.setSuffix(tr("° vom Ziel"))
+        self.m_licht = QSpinBox(); self.m_licht.setRange(-1, 100); self.m_licht.setValue(-1)
+        self.m_licht.setSpecialValueText(tr("Mondphase egal")); self.m_licht.setPrefix(tr("höchstens ")); self.m_licht.setSuffix(tr(" % beleuchtet"))
+        for w in (self.m_hoehe, self.m_abstand, self.m_licht):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Mond (stört nur, wenn er aufgegangen ist)"), zeile)
+        zeile = QHBoxLayout()
+        from PySide6.QtWidgets import QTimeEdit
+        self.b_ende_an = QCheckBox(tr("Ende um"))
+        self.b_ende = QTimeEdit(); self.b_ende.setDisplayFormat("HH:mm")
+        from PySide6.QtCore import QTime
+        self.b_ende.setTime(QTime(5, 0))
+        self.g_verloren = QComboBox()
+        self.g_verloren.addItem(tr("Bei Sternverlust: Aufnahme wiederholen"), "wiederholen")
+        self.g_verloren.addItem(tr("Bei Sternverlust: Aufnahme behalten"), "behalten")
+        for w in (self.b_ende_an, self.b_ende, QLabel(tr("(Ortszeit dieses Rechners)")), self.g_verloren):
+            zeile.addWidget(w)
+        zeile.addStretch(1)
+        ga.addRow(tr("Ende und Leitstern"), zeile)
         zeile = QHBoxLayout()
         self.fl_anzahl = QSpinBox(); self.fl_anzahl.setRange(1, 200); self.fl_anzahl.setValue(30)
         self.fl_hell = QSpinBox(); self.fl_hell.setRange(0, 100000); self.fl_hell.setValue(100)
@@ -658,12 +700,22 @@ class AufnahmeDialog(QDialog):
             a["af_temperatur"] = self.af_temp.value()
         if self.af_filter.isChecked():
             a["af_filterwechsel"] = True
-        if self.b_hoehe.value() or self.b_daemmerung.currentData():
+        if self.af_hfr.value():
+            a["af_hfr_anstieg"] = float(self.af_hfr.value())
+        mond = {k: w.value() for k, w in (("mond_max_hoehe", self.m_hoehe),
+                                           ("mond_min_abstand", self.m_abstand),
+                                           ("mond_max_beleuchtung", self.m_licht)) if w.value() >= 0}
+        a.update(mond)
+        if self.b_hoehe.value() or self.b_daemmerung.currentData() or mond:
             a["ort"] = (self.b_breite.value(), self.b_laenge.value())
             if self.b_hoehe.value():
                 a["min_hoehe"] = self.b_hoehe.value()
             if self.b_daemmerung.currentData():
                 a["daemmerung"] = self.b_daemmerung.currentData()
+        if self.b_ende_an.isChecked():
+            a["ende_utc"] = _naechste_ortszeit_utc(self.b_ende.time().hour(), self.b_ende.time().minute())
+        if self.g_verloren.currentData() != "wiederholen":
+            a["stern_verloren"] = self.g_verloren.currentData()
         return a
 
     def _phd2_gewuenscht(self):
@@ -754,6 +806,7 @@ class AufnahmeDialog(QDialog):
         self.eigen_stopp.clicked.connect(self._eigen_server_beenden)
         # vor die Statuszeile: die dehnt sich, und darunter landete der Block am Fensterende
         lay.insertWidget(lay.indexOf(self.s_status), gruppe)
+        self._eigen_gruppe = gruppe
         suchen.clicked.connect(self._fern_suchen)
         verbinden.clicked.connect(lambda: self._fern_befehl("status"))
         k_status.clicked.connect(lambda: self._fern_befehl("status"))
@@ -762,7 +815,66 @@ class AufnahmeDialog(QDialog):
         k_stopp.clicked.connect(lambda: self._fern_befehl("stopp"))
         k_holen.clicked.connect(self._fern_abholen)
         self.s_auto.toggled.connect(lambda an: self._fern_timer.start() if an else self._fern_timer.stop())
+        # — Direktbefehle an die Geräte am Server (nur, solange dort kein Plan läuft) —
+        zeile = QHBoxLayout()
+        zeile.addWidget(QLabel(tr("Direkt:")))
+        for text, name, angaben in (
+                (tr("Kühlen (Wert aus „Kamera“)"), "kuehlen", lambda: {"ziel": self.k_temp.value()}),
+                (tr("Kühlung aus"), "kuehlung_aus", dict),
+                (tr("Parken"), "parken", dict), (tr("Entparken"), "entparken", dict),
+                (tr("Nachführen an"), "nachfuehren", lambda: {"an": True}),
+                (tr("Nachführen aus"), "nachfuehren", lambda: {"an": False}),
+                (tr("Kappe auf"), "kappe_auf", dict), (tr("Kappe zu"), "kappe_zu", dict),
+                (tr("Licht aus"), "licht_aus", dict),
+                (tr("Kuppel auf"), "kuppel_auf", dict), (tr("Kuppel zu"), "kuppel_zu", dict),
+                (tr("Kuppel parken"), "kuppel_parken", dict)):
+            k = QPushButton(text)
+            k.clicked.connect(lambda _=False, n=name, a=angaben: self._fern_aktion(n, a()))
+            zeile.addWidget(k)
+        zeile.addStretch(1)
+        lay.insertLayout(lay.indexOf(self._eigen_gruppe), zeile)
+        zeile = QHBoxLayout()
+        self.s_wert_aktion = QComboBox()
+        for text, name in ((tr("Fokussierer fahren (Position)"), "fokus_fahren"),
+                           (tr("Filter wechseln (Name oder Nummer)"), "filter"),
+                           (tr("Rotator drehen (Grad)"), "drehen"),
+                           (tr("Kuppel auf Azimut (Grad)"), "kuppel_azimut"),
+                           (tr("Leuchtfeld an (Helligkeit)"), "licht_an"),
+                           (tr("Schwenken (RA Stunden, Dec Grad)"), "schwenken")):
+            self.s_wert_aktion.addItem(text, name)
+        self.s_wert = QLineEdit(); self.s_wert.setPlaceholderText(tr("Wert, bei Schwenken: 5.59, -5.39"))
+        k = QPushButton(tr("Ausführen"))
+        k.clicked.connect(self._fern_wert_aktion)
+        zeile.addWidget(QLabel(tr("Mit Wert:"))); zeile.addWidget(self.s_wert_aktion)
+        zeile.addWidget(self.s_wert, 1); zeile.addWidget(k)
+        lay.insertLayout(lay.indexOf(self._eigen_gruppe), zeile)
         return seite
+
+    def _fern_wert_aktion(self):
+        name, text = self.s_wert_aktion.currentData(), self.s_wert.text().strip()
+        try:
+            if name == "schwenken":
+                ra, dec = (float(t) for t in text.replace(";", ",").split(","))
+                angaben = {"ra_h": ra, "dec": dec}
+            elif name == "filter":
+                if not text:
+                    raise ValueError
+                angaben = {"filter": int(text) if text.isdigit() else text}
+            else:
+                schluessel = {"fokus_fahren": "position", "drehen": "winkel",
+                              "kuppel_azimut": "grad", "licht_an": "helligkeit"}[name]
+                angaben = {schluessel: float(text.replace(",", "."))}
+        except ValueError:
+            QMessageBox.warning(self, tr("Aufnahme steuern"),
+                                tr("Bitte einen passenden Wert eintragen (Schwenken: RA, Dec)."))
+            return
+        self._fern_aktion(name, angaben)
+
+    def _fern_aktion(self, name, angaben):
+        c = self._fern()
+        self._im_hintergrund(lambda log: c.aktion(name, **angaben),
+                             lambda antwort: self._schreiben(tr("Am Server: {name} — {antwort}").format(
+                                 name=name, antwort=antwort)))
 
     def _eigen_server_starten(self):
         global _SERVER
@@ -838,14 +950,18 @@ class AufnahmeDialog(QDialog):
                        "dither_alle": self.g_dither.value(),
                        "meridian_minuten": self.z_meridian_min.value() if self.z_meridian.isChecked() else None,
                        "ziele": self._ziele if self.z_anfahren.isChecked() else None}
-                for k in ("kuehlen", "gain", "offset", "binning", "min_hoehe", "daemmerung", "ort"):
+                for k in ("kuehlen", "gain", "offset", "binning", "min_hoehe", "daemmerung", "ort",
+                          "mond_max_hoehe", "mond_min_abstand", "mond_max_beleuchtung", "stern_verloren"):
                     if k in auto:
                         cfg[k] = auto[k]
+                if "ende_utc" in auto:
+                    cfg["ende_utc"] = auto["ende_utc"].isoformat()
                 if any(k.startswith("af_") for k in auto):
                     cfg["autofokus"] = {"alle_lights": auto.get("af_alle_lights", 0),
                                         "minuten": auto.get("af_minuten", 0),
                                         "temperatur": auto.get("af_temperatur", 0),
                                         "filterwechsel": auto.get("af_filterwechsel", False),
+                                        "hfr_anstieg": auto.get("af_hfr_anstieg", 0),
                                         "schritt": self.f_schritt.value(), "punkte": self.f_punkte.value(),
                                         "belichtung": self.f_belichtung.value()}
                 self._fern_ab = 0

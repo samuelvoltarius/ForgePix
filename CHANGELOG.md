@@ -8,6 +8,34 @@ All notable changes to ForgePix. Format based on
 
 ## [Unreleased]
 
+### Capture: Moon, autofocus on rising HFR, everything in the window and on the server
+
+* **New: Moon as a condition.** Maximum Moon altitude, minimum distance to the target, maximum
+  illumination. These apply only while the Moon is up.
+  * The own calculation needs no network.
+  * Against astropy at 200 times in 2025–2027: position median 0.085° (95 %: 0.22°), altitude
+    median 0.05° (95 %: 0.14°), illumination at most 0.002 off.
+  * Without parallax the altitude would be 0.84° off.
+* **New: autofocus when the stars grow** (HFR rise in percent).
+  * The median of the last 3 frames is compared with that of the first 3 after focusing. The HFR
+    is written to the FITS header.
+  * Measured on real series:
+    * ASI294 M27 drifts from 1.75 to 1.95 px and has one outlier at 4.15 px.
+    * Seestar IC 5146 scatters ±10 %.
+    * With 15 % there was no false trigger on either. Synthetic blur from frame 13 triggered
+      after frame 14. With 10 %, M27 would have triggered on the drift.
+  * Frames without measurable stars do not count. No placeholder enters the comparison.
+* **Added to the window what the sequence could already do:**
+  * End time (local time; daylight saving of the target day is respected).
+  * What happens on star loss: repeat the frame or keep it.
+* **Server:** Moon, HFR trigger, star loss and end time are passed through.
+  * New direct commands for the dome (open, close, azimuth, park) and the flat panel (on, off).
+  * All 15 direct commands now have buttons in the client and work against the ASCOM Alpaca
+    simulators.
+* **Tests:** Every sequence parameter must appear in the window and on the server, and every
+  server action needs a button. Counter-check: a new parameter that exists only in the core makes
+  the test fail.
+
 ### Interface: every function reachable
 
 Counted: 44 of 184 command-line switches could not be reached from the interface.

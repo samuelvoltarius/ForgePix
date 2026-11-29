@@ -106,7 +106,8 @@ class Lauf:
                  takt=10.0, autofokus=None, af_alle_lights=0, af_minuten=0, af_temperatur=0.0,
                  af_filterwechsel=False, temperatur=None, ort=None, min_hoehe=None,
                  daemmerung=None, ende_utc=None, sicherheit=None, stern_verloren="wiederholen",
-                 jetzt=None, log=log_print):
+                 mond_max_hoehe=None, mond_min_abstand=None, mond_max_beleuchtung=None,
+                 af_hfr_anstieg=0.0, jetzt=None, log=log_print):
         """ziele: Liste von {'name', 'ra_h', 'dec'} (z. B. Mosaik-Panele) — je Ziel wird
         hingeschwenkt, mit `zentrierer(ra_h, dec)` zentriert und der Plan abgearbeitet.
         meridian_minuten: Meridian-Flip so viele Minuten nach dem Meridian (None = aus)."""
@@ -128,8 +129,13 @@ class Lauf:
         self.autofokus, self.temperatur = autofokus, temperatur
         self.af_alle_lights, self.af_minuten = int(af_alle_lights or 0), float(af_minuten or 0)
         self.af_temperatur, self.af_filterwechsel = float(af_temperatur or 0), bool(af_filterwechsel)
-        if (self.af_alle_lights or self.af_minuten or self.af_temperatur or self.af_filterwechsel) \
-                and autofokus is None:
+        # HFR-Anstieg in Prozent über dem Wert der ersten messbaren Aufnahme nach dem Fokus
+        self.af_hfr_anstieg = float(af_hfr_anstieg or 0)
+        if self.af_hfr_anstieg < 0:
+            raise ValueError("HFR-Anstieg muss positiv sein (Prozent), nicht %g" % self.af_hfr_anstieg)
+        self._hfr_basis, self._hfr_letzt, self._hfr_reihe = None, None, []
+        if (self.af_alle_lights or self.af_minuten or self.af_temperatur or self.af_filterwechsel
+                or self.af_hfr_anstieg) and autofokus is None:
             raise ValueError("Autofokus-Auslöser gesetzt, aber kein Autofokus angegeben.")
         if self.af_temperatur and temperatur is None:
             raise ValueError("Autofokus nach Temperatur verlangt eine Temperaturquelle.")
@@ -137,6 +143,17 @@ class Lauf:
         self.ort, self.min_hoehe, self.daemmerung, self.ende_utc = ort, min_hoehe, daemmerung, ende_utc
         if (min_hoehe is not None or daemmerung is not None) and ort is None:
             raise ValueError("Höhe und Dämmerung verlangen den Standort (Breite, Länge).")
+        # Mond: Höhe in Grad (0 = nur wenn er untergegangen ist), Mindestabstand zum Ziel in
+        # Grad, höchste Beleuchtung in Prozent. Gelten nur, solange der Mond über dem Horizont ist.
+        self.mond_max_hoehe, self.mond_min_abstand = mond_max_hoehe, mond_min_abstand
+        self.mond_max_beleuchtung = mond_max_beleuchtung
+        if any(v is not None for v in (mond_max_hoehe, mond_min_abstand, mond_max_beleuchtung)) \
+                and ort is None:
+            raise ValueError("Mond-Bedingungen verlangen den Standort (Breite, Länge).")
+        if mond_max_beleuchtung is not None and not 0 <= float(mond_max_beleuchtung) <= 100:
+            raise ValueError("Mond-Beleuchtung in Prozent 0..100, nicht %g" % float(mond_max_beleuchtung))
+        if mond_min_abstand is not None and not 0 <= float(mond_min_abstand) <= 180:
+            raise ValueError("Mond-Abstand in Grad 0..180, nicht %g" % float(mond_min_abstand))
         if daemmerung is not None:
             import himmelsrechnung
             if daemmerung not in himmelsrechnung.DAEMMERUNG:
@@ -284,7 +301,41 @@ class Lauf:
             t = self.temperatur()
             if t is not None and abs(float(t) - self._af_letzt_temp) >= self.af_temperatur:
                 return "Temperatur %.1f °C (beim letzten Fokus %.1f °C)" % (t, self._af_letzt_temp)
+        if self.af_hfr_anstieg and self._hfr_basis and self._hfr_letzt is not None:
+            if self._hfr_letzt > self._hfr_basis * (1.0 + self.af_hfr_anstieg / 100.0):
+                return "HFR %.2f px, %.0f %% über %.2f px nach dem letzten Fokus" % (
+                    self._hfr_letzt, 100.0 * (self._hfr_letzt / self._hfr_basis - 1.0), self._hfr_basis)
         return None
+
+    # Bezug und Vergleich je als Median aus 3 Aufnahmen. Gemessen an echten Serien: ein einzelnes
+    # verwackeltes Bild (M27, ASI294: 4,15 px zwischen Werten um 1,9 px) hätte sonst einen
+    # Autofokus ausgelöst, der gegen Wind nichts ausrichtet; die Seestar-Serie streut von Bild zu
+    # Bild um ±10 %.
+    HFR_FENSTER = 3
+
+    def _hfr_messen(self, bild):
+        """HFR einer Aufnahme für den Autofokus-Auslöser. Bayer-Rohdaten werden 2×2 zu Grau
+        zusammengefasst, sonst zerlegt das Farbmuster jeden Stern. Keine Sterne gefunden ergibt
+        None — das kommt NIE in den Vergleich (ein Platzhalter im Vergleich hat schon einmal
+        die Sub-Bewertung abgeschaltet)."""
+        import autofokus as _af
+        a = np.asarray(bild, np.float32)
+        if a.ndim == 2 and a.shape[0] >= 4 and a.shape[1] >= 4:
+            h, w = a.shape[0] // 2 * 2, a.shape[1] // 2 * 2
+            a = a[:h:2, :w:2] + a[1:h:2, :w:2] + a[:h:2, 1:w:2] + a[1:h:2, 1:w:2]
+        wert = _af.hfr(a)
+        if wert is None:
+            self.log("HFR nicht messbar (zu wenige Sterne) — zählt nicht für den Autofokus")
+            return None
+        reihe = self._hfr_reihe
+        reihe.append(wert)
+        n = self.HFR_FENSTER
+        if self._hfr_basis is None and len(reihe) == n:
+            self._hfr_basis = float(np.median(reihe))
+            self.log("HFR-Bezug nach dem Fokus: %.2f px (Median aus %d Aufnahmen)" % (self._hfr_basis, n))
+        elif self._hfr_basis is not None and len(reihe) >= 2 * n:
+            self._hfr_letzt = float(np.median(reihe[-n:]))
+        return wert
 
     def _autofokus_laufen(self, grund):
         """Fokussieren mit pausierter Führung: der Fokussierer verschiebt das Bild leicht, und
@@ -303,6 +354,7 @@ class Lauf:
             if pausiert:
                 self.phd2.fortsetzen()
         self.autofokus_laeufe += 1
+        self._hfr_basis, self._hfr_letzt, self._hfr_reihe = None, None, []      # neuer Bezug nach dem Fokus
         self._af_letzt_lights, self._af_letzt_zeit = self._lights, self._jetzt()
         self._af_letzt_temp = self.temperatur() if self.temperatur is not None else None
 
@@ -327,10 +379,34 @@ class Lauf:
             elif self.montierung is not None:
                 ra, dec = self.montierung.position()
             else:
-                return None
-            h = hr.hoehe_grad(ra, dec, jetzt, breite, laenge)
-            if h < self.min_hoehe:
-                return "Ziel zu tief (%.1f° unter der Mindesthöhe %.0f°)" % (h, self.min_hoehe)
+                ra = dec = None                          # nicht prüfbar; der Mond schon
+            if ra is not None:
+                h = hr.hoehe_grad(ra, dec, jetzt, breite, laenge)
+                if h < self.min_hoehe:
+                    return "Ziel zu tief (%.1f° unter der Mindesthöhe %.0f°)" % (h, self.min_hoehe)
+        if any(v is not None for v in (self.mond_max_hoehe, self.mond_min_abstand,
+                                       self.mond_max_beleuchtung)):
+            mh = hr.mondhoehe_grad(jetzt, breite, laenge)
+            if mh > 0:                                   # untergegangen: Mond stört nicht
+                if self.mond_max_hoehe is not None and mh > self.mond_max_hoehe:
+                    return "Mond zu hoch (%.1f°, erlaubt bis %.0f°)" % (mh, self.mond_max_hoehe)
+                k = 100.0 * hr.mond_beleuchtung(jetzt)
+                if self.mond_max_beleuchtung is not None and k > self.mond_max_beleuchtung:
+                    return "Mond zu hell (%.0f %% beleuchtet, erlaubt bis %.0f %%)" % (
+                        k, self.mond_max_beleuchtung)
+                if self.mond_min_abstand is not None:
+                    if ziel is not None:
+                        ra, dec = ziel["ra_h"], ziel["dec"]
+                    elif self.montierung is not None:
+                        ra, dec = self.montierung.position()
+                    else:
+                        ra = dec = None
+                        self.log("Mond-Abstand nicht prüfbar: weder Ziel noch Montierung bekannt")
+                    if ra is not None:
+                        d = hr.winkelabstand_grad(ra, dec, *hr.mond_radec(jetzt))
+                        if d < self.mond_min_abstand:
+                            return "Mond zu nah am Ziel (%.1f°, verlangt mindestens %.0f°)" % (
+                                d, self.mond_min_abstand)
         return None
 
     def _sicher_warten(self):
@@ -374,6 +450,8 @@ class Lauf:
                 self.filterrad.wechseln(schritt.filter)
                 gewechselt = letzter_filter is not None and schritt.filter != letzter_filter
                 letzter_filter = schritt.filter
+                if gewechselt:                           # andere Wellenlänge, anderer Bezug
+                    self._hfr_basis, self._hfr_letzt, self._hfr_reihe = None, None, []
             if schritt.typ == "Light" and self.autofokus is not None and self._af_letzt_zeit is None:
                 self._autofokus_laufen("Planbeginn")
             elif schritt.typ == "Light":
@@ -430,6 +508,10 @@ class Lauf:
                         kopf["GUIDRMS"] = (round(abw["gesamt"], 3), "Fuehrungsfehler RMS in Pixeln (PHD2)")
                         kopf["GUIDRMRA"] = (round(abw["ra"], 3), "RA-Anteil")
                         kopf["GUIDRMDE"] = (round(abw["dec"], 3), "Dec-Anteil")
+                if schritt.typ == "Light" and self.af_hfr_anstieg:
+                    wert = self._hfr_messen(bild)
+                    if wert is not None:
+                        kopf["HFR"] = (round(wert, 3), "Half-Flux-Radius in Pixeln (2x2 gebinnt)")
                 pfad = fits_schreiben(os.path.join(self.ordner, dateiname(schritt, beginn, nummer)),
                                       bild, kopf)
                 self.dateien.append(pfad)
