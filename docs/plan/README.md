@@ -99,8 +99,9 @@ schreibt den Stand hier nach. Ein „mach weiter“ genügt, um den nächsten La
 **Nächste Schritte**, in dieser Reihenfolge:
 1. ~~Aufnahme an Simulatoren, PHD2 robust, Kamera steuern, Bedingungen, Server-Betrieb~~
    (29.11.2026 gebaut und geprüft). Offen davon: INDI an einem echten indiserver (Linux).
-2. Sirils eigene Skripte (.ssf): über die Kommandozeile fertig und gemessen (29.11.2026). Offen:
-   ein Knopf in der Oberfläche und ein Lauf mit echten Flats. Die Python-Skripte erst, wenn
+2. Sirils eigene Skripte (.ssf): fertig, gemessen und in der Oberfläche (29.11.2026). Offen: ein
+   Lauf mit echten Flats. Seit 29.11. ist jeder Schalter der Kommandozeile auch in der Oberfläche
+   (`tests/test_gui_abdeckung.py` hält das fest). Die Python-Skripte erst, wenn
    Siril sie ohne Fenster laufen lässt.
 3. Mond als Bedingung, HFR-Anstieg als Autofokus-Auslöser, Polausrichtung.
 4. Sternsuche für sehr kleine, schwache Sterne nach MHC, danach MHC als Standard prüfen.

@@ -31,6 +31,78 @@ _TYPEN_ALPACA = (("camera", "Kamera"), ("filterwheel", "Filterrad"),
                  ("covercalibrator", "Abdeckung / Flat-Leuchtfeld"), ("dome", "Kuppel"))
 
 
+# Der Aufnahme-Server dieses Rechners läuft als eigener Prozess über die Kommandozeile
+# (--aufnahme-server), damit er das Aufnahme-Fenster überlebt — so wie später am Teleskop.
+_SERVER = None
+
+
+def _server_prozess(ordner, host, port, token, warten=15.0):
+    """Server starten und warten, bis er seine Adresse meldet (Marker SERVER:host:port).
+    Das Token geht über die Umgebung (FORGEPIX_TOKEN), nicht über die Befehlszeile, die jeder
+    Prozess auf dem Rechner lesen kann."""
+    import subprocess
+    import sys
+    import time
+    from ui.appinfo import SCRIPT
+    os.makedirs(ordner, exist_ok=True)
+    protokoll = os.path.join(ordner, "aufnahmeserver.log")
+    umgebung = dict(os.environ, PYTHONIOENCODING="utf-8")
+    if token:
+        umgebung["FORGEPIX_TOKEN"] = token
+    args = ["--aufnahme-server", "%s:%d" % (host, port), "--server-ordner", ordner]
+    befehl = ([sys.executable, "--cli"] + args if getattr(sys, "frozen", False)
+              else [sys.executable, "-u", SCRIPT] + args)
+    datei = open(protokoll, "w", encoding="utf-8")
+    proc = subprocess.Popen(befehl, stdin=subprocess.DEVNULL, stdout=datei,
+                            stderr=subprocess.STDOUT, env=umgebung)
+    ende = time.time() + warten
+    while time.time() < ende:
+        if proc.poll() is not None:
+            datei.close()
+            with open(protokoll, encoding="utf-8", errors="replace") as fh:
+                rest = fh.read().strip().splitlines()[-3:]
+            raise RuntimeError(tr("Aufnahme-Server startet nicht: {grund}").format(
+                grund=" | ".join(rest) or "exit %d" % proc.returncode))
+        with open(protokoll, encoding="utf-8", errors="replace") as fh:
+            for zeile in fh:
+                if zeile.startswith("SERVER:"):
+                    _h, _p = zeile.strip()[7:].rsplit(":", 1)
+                    return {"proc": proc, "datei": datei, "host": _h, "port": int(_p),
+                            "protokoll": protokoll}
+        time.sleep(0.2)
+    proc.terminate()
+    datei.close()
+    raise RuntimeError(tr("Aufnahme-Server meldet sich nicht (Protokoll: {pfad})").format(pfad=protokoll))
+
+
+def _server_beenden():
+    global _SERVER
+    if _SERVER is None:
+        return
+    if _SERVER["proc"].poll() is None:
+        _SERVER["proc"].terminate()
+        try:
+            _SERVER["proc"].wait(5)
+        except Exception:
+            _SERVER["proc"].kill()
+    _SERVER["datei"].close()
+    _SERVER = None
+
+
+def _server_zustand():
+    if _SERVER is None:
+        return tr("Kein Server auf diesem Rechner gestartet.")
+    if _SERVER["proc"].poll() is not None:
+        return tr("Der Server ist beendet (exit {code}). Protokoll: {pfad}").format(
+            code=_SERVER["proc"].returncode, pfad=_SERVER["protokoll"])
+    return tr("Server läuft auf {host}:{port}. Protokoll: {pfad}").format(
+        host=_SERVER["host"], port=_SERVER["port"], pfad=_SERVER["protokoll"])
+
+
+import atexit as _atexit                                # mit dem Programm endet auch der Server
+_atexit.register(_server_beenden)
+
+
 def _vorschau_pixmap(bild, breite=480):
     """Rohbild (uint16, ggf. Bayer) gestreckt als Graustufen-Vorschau."""
     import astro
@@ -659,6 +731,29 @@ class AufnahmeDialog(QDialog):
         self.s_status = QLabel(tr("Nicht verbunden.")); self.s_status.setWordWrap(True)
         self.s_status.setTextFormat(Qt.PlainText)
         lay.addWidget(self.s_status, 1)
+        # — Dieser Rechner als Server: bis 29.11.2026 nur über die Kommandozeile startbar —
+        gruppe = QGroupBox(tr("Diesen Rechner zum Aufnahme-Server machen"))
+        gf = QFormLayout(gruppe)
+        self.eigen_netz = QCheckBox(tr("Im Netz erreichbar (sonst nur von diesem Rechner)"))
+        gf.addRow("", self.eigen_netz)
+        self.eigen_port = QSpinBox(); self.eigen_port.setRange(1, 65535); self.eigen_port.setValue(11120)
+        gf.addRow(tr("Port"), self.eigen_port)
+        self.eigen_token = QLineEdit(); self.eigen_token.setEchoMode(QLineEdit.Password)
+        self.eigen_token.setPlaceholderText(tr("im Netz Pflicht, mindestens 12 Zeichen"))
+        gf.addRow(tr("Token"), self.eigen_token)
+        self.eigen_ordner, eigen_zeile = self._ordner_feld()
+        gf.addRow(tr("Bilder hier speichern"), eigen_zeile)
+        zeile = QHBoxLayout()
+        self.eigen_start = QPushButton(tr("Server starten")); self.eigen_start.setObjectName("primary")
+        self.eigen_stopp = QPushButton(tr("Server beenden"))
+        zeile.addWidget(self.eigen_start); zeile.addWidget(self.eigen_stopp); zeile.addStretch(1)
+        gf.addRow(zeile)
+        self.eigen_status = QLabel(_server_zustand()); self.eigen_status.setWordWrap(True)
+        gf.addRow(self.eigen_status)
+        self.eigen_start.clicked.connect(self._eigen_server_starten)
+        self.eigen_stopp.clicked.connect(self._eigen_server_beenden)
+        # vor die Statuszeile: die dehnt sich, und darunter landete der Block am Fensterende
+        lay.insertWidget(lay.indexOf(self.s_status), gruppe)
         suchen.clicked.connect(self._fern_suchen)
         verbinden.clicked.connect(lambda: self._fern_befehl("status"))
         k_status.clicked.connect(lambda: self._fern_befehl("status"))
@@ -668,6 +763,39 @@ class AufnahmeDialog(QDialog):
         k_holen.clicked.connect(self._fern_abholen)
         self.s_auto.toggled.connect(lambda an: self._fern_timer.start() if an else self._fern_timer.stop())
         return seite
+
+    def _eigen_server_starten(self):
+        global _SERVER
+        if _SERVER is not None and _SERVER["proc"].poll() is None:
+            self.eigen_status.setText(_server_zustand())
+            return
+        ordner = self.eigen_ordner.text().strip()
+        if not ordner:
+            QMessageBox.warning(self, tr("Aufnahme steuern"), tr("Bitte einen Ordner für die Bilder wählen."))
+            return
+        token = self.eigen_token.text()
+        netz = self.eigen_netz.isChecked()
+        if netz and len(token) < 12:
+            QMessageBox.warning(self, tr("Aufnahme steuern"),
+                                tr("Im Netz nur mit Token (mindestens 12 Zeichen) — sonst könnte "
+                                   "jeder im WLAN die Montierung schwenken."))
+            return
+        try:
+            _SERVER = _server_prozess(ordner, "0.0.0.0" if netz else "127.0.0.1",
+                                      self.eigen_port.value(), token or None)
+        except (OSError, RuntimeError) as e:
+            QMessageBox.warning(self, tr("Aufnahme steuern"), str(e))
+            return
+        self.eigen_status.setText(_server_zustand())
+        self._schreiben(_server_zustand())
+        # Der Client-Teil oben zeigt gleich auf diesen Server
+        self.s_host.setText("127.0.0.1"); self.s_port.setValue(_SERVER["port"])
+        self.s_token.setText(token)
+
+    def _eigen_server_beenden(self):
+        _server_beenden()
+        self.eigen_status.setText(_server_zustand())
+        self._schreiben(_server_zustand())
 
     def _fern(self):
         import aufnahmeserver

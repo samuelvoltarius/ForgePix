@@ -8,6 +8,38 @@ All notable changes to ForgePix. Format based on
 
 ## [Unreleased]
 
+### Interface: every function reachable
+
+Counted: 44 of 184 command-line switches could not be reached from the interface.
+
+* **Fixed:** The GraXpert path under "External tools" was saved but never passed to the run. The
+  pipeline searched for GraXpert itself and did not find a program in a custom location.
+* **Astro → More processing settings → "More settings":** 17 new controls.
+  * Background limit, drizzle drop size, crop borders.
+  * Deconvolution star protection and smoothing, DDP sharpness.
+  * Stripe patterns, Larson-Sekanina with comet nucleus, image formula on the linear stack.
+  * GraXpert denoising and GPU.
+  * Own AI models: off, experimental, strength, device, model folder.
+* **Combine & result:** sharpening radius, AI upscale 2×, memory limit.
+* **Untouched controls produce no switch.** The run is then exactly as before.
+* **New windows:**
+  * Lucky imaging with share, sharpening, drizzle, refine and alignment points.
+  * "Run Siril script": shows only the folders the chosen script needs.
+* **Extended windows:**
+  * Light curve: observer code (before, every AAVSO file said "UNKNOWN") and comparison-star
+    magnitude.
+  * Blink: frame duration. Larson-Sekanina: comet nucleus.
+  * PixelMath: recipe choice and custom image names (the recipes call their images Ha, OIII …).
+* **Capture → ForgePix at the telescope:** "Make this computer a capture server".
+  * Starts the server as its own process, which outlives the window.
+  * The token goes through the environment, not the command line.
+* **New test `test_gui_abdeckung`:** Every switch is in the interface or listed as an exception
+  with the place that calls the same function directly (13 of them). Counter-check: removing a
+  control makes the test fail.
+* **`test_gui_verbindung`:** checks on the real main window.
+  * Changed controls arrive in the arguments.
+  * The server button yields a server the client talks to.
+
 ### Run Siril's bundled scripts from ForgePix
 
 * **New: `--siril-skript NAME`** (e.g. OSC_Preprocessing) and `--siril-skripte-liste`.

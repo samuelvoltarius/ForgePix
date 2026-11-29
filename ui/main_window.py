@@ -849,6 +849,11 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
         ag.addWidget(self.astro_starless, 20, 0, 1, 2)
         ag.addWidget(help_btn("Zusätzlich ein klassisch sternloses Nebelbild erzeugen (morphologisch, ohne "
                               "StarNet) — für getrennte Nebel-Bearbeitung. Kleine/mittlere Sterne ok."), 20, 2)
+        # — Weitere Einstellungen: was es bis 29.11.2026 nur auf der Kommandozeile gab —
+        from ui.weitere_optionen import Optionen, ASTRO
+        _subhead(tr("Weitere Einstellungen"), 21)
+        self.weitere_astro = Optionen(ASTRO)
+        self.weitere_astro.in_raster(ag, 22, help_btn)
         ar.addWidget(adv, 35, 0, 1, 4)
         # Vorschau-Aufbereitung: Auto (KI/Standard) oder manuelle Regler
         ar.addWidget(self.astro_auto, 14, 0, 1, 3)
@@ -1228,6 +1233,9 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
                               "Ergebnisse weiter — statt alle auf einmal. Da jeweils nur zwei sehr "
                               "ähnliche Bilder kombiniert werden, ist das Ergebnis bei vielen Frames oft "
                               "sauberer. Etwas langsamer."), 11, 2)
+        from ui.weitere_optionen import Optionen, ALLGEMEIN
+        self.weitere_allgemein = Optionen(ALLGEMEIN)
+        self.weitere_allgemein.in_raster(kg, 16, help_btn, hilfe_spalte=2)
         self.g_stk = g_stk; p3.addWidget(g_stk)
 
         # Export für (zusätzliche, passend skalierte+geschärfte JPGs)
@@ -1536,7 +1544,9 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
                          (tr("Objekte und Koordinatengitter einzeichnen …"), _wz.beschriften),
                          (tr("Himmelsmosaik aus gelösten Bildern …"), _wz.himmelsmosaik),
                          (tr("Lichtkurve messen (Photometrie, AAVSO) …"), _wz.lichtkurve),
-                         (tr("Sonne, Mond, Planeten aus Video (Lucky Imaging) …"), _wz.lucky)):
+                         (tr("Sonne, Mond, Planeten aus Video (Lucky Imaging) …"), _wz.lucky),
+                         (tr("Siril-Skript ausführen (Vorverarbeitung, Ha/OIII, RGB) …"),
+                          _wz.siril_skript)):
             act = QAction(text, self)
             act.triggered.connect(lambda _=False, f=fn: f(self))
             werkzeug_menu.addAction(act)
@@ -2090,6 +2100,11 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
                 args += ["--filter", str(self.astro_filter.currentData())]
             if self.siril_path.text().strip():
                 args += ["--siril-path", self.siril_path.text().strip()]
+            # Der GraXpert-Pfad wurde gesammelt und gespeichert, aber nie weitergegeben: die
+            # Pipeline suchte GraXpert selbst und fand ein Programm am eigenen Ort nicht.
+            if self.graxpert_path.text().strip():
+                args += ["--graxpert-path", self.graxpert_path.text().strip()]
+            args += self.weitere_astro.argumente()
         if getattr(self, "is_hybrid", False):
             if self.hybrid_kind.currentData() == "fa":
                 args += ["--hybrid-fa", "--hybrid-group", str(self.hybrid_group.value()),
@@ -2142,6 +2157,7 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
             args += ["--align-sequential"]
         if self.merge_tree.isChecked():
             args += ["--merge", "tree"]
+        args += self.weitere_allgemein.argumente()
         if auto:
             return args + ["--auto"]
         # manueller Modus: alle Regler übernehmen
@@ -3356,6 +3372,17 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
             "Alle Bilder müssen gleich groß und bereits ausgerichtet sein."))
         description.setWordWrap(True)
         layout.addWidget(description)
+        # Rezepte (entspricht --pixelmath-liste) und eigene Bildnamen (--pixelmath-namen): die
+        # Rezepte nennen ihre Bilder Ha, OIII … — mit festen Namen A, B, C liefen sie nicht.
+        import pixelmath as _pm
+        rezept = QComboBox()
+        rezept.addItem(tr("— eigene Formel —"), "")
+        for _name in sorted(_pm.REZEPTE):
+            rezept.addItem("%s — %s" % (_name, _pm.REZEPTE[_name][1]), _name)
+        layout.addLayout(_row(tr("Rezept"), rezept))
+        namen = QLineEdit("A,B,C")
+        namen.setToolTip(tr("Wie die drei Bilder in der Formel heißen, durch Komma getrennt."))
+        layout.addLayout(_row(tr("Bildnamen"), namen))
         fields = {}
         for name in ("A", "B", "C"):
             edit = QLineEdit()
@@ -3371,11 +3398,24 @@ class MainWindow(WelcomeMixin, SettingsMixin, ExportMixin, ResultMixin, ProjectM
             fields[name] = edit
         formula = QLineEdit("A")
         layout.addLayout(_row(tr("Formel"), formula))
+
+        def rezept_gewaehlt(_i):
+            name = rezept.currentData()
+            if name:
+                formula.setText(_pm.REZEPTE[name][0])
+        rezept.currentIndexChanged.connect(rezept_gewaehlt)
         run = QPushButton(tr("Berechnen und speichern"))
         run.setObjectName("primary")
         layout.addWidget(run)
         def execute():
-            paths = {key: field.text().strip() for key, field in fields.items() if field.text().strip()}
+            eigene = [n.strip() for n in namen.text().split(",")]
+            if len(eigene) != 3 or not all(eigene) or len(set(eigene)) != 3:
+                QMessageBox.warning(dialog, "PixelMath",
+                                    tr("Bitte genau drei verschiedene Bildnamen, durch Komma getrennt."))
+                return
+            umbenannt = dict(zip(("A", "B", "C"), eigene))
+            paths = {umbenannt[key]: field.text().strip() for key, field in fields.items()
+                     if field.text().strip()}
             if not paths:
                 return
             destination, _ = QFileDialog.getSaveFileName(dialog, tr("Berechnen und speichern"), "pixelmath.tif", "TIFF (*.tif)")

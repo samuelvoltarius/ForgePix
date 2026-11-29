@@ -208,7 +208,9 @@ class AufnahmeUI(unittest.TestCase):
             try:
                 menues = {m.title(): [a.text() for a in m.actions()]
                           for m in w.menuBar().findChildren(QMenu)}
-                self.assertEqual(len(menues.get("Astro-Werkzeuge", [])), 8)
+                # 9 seit 29.11.2026: „Siril-Skript ausführen“ kam dazu
+                self.assertEqual(len(menues.get("Astro-Werkzeuge", [])), 9)
+                self.assertTrue(any("Siril-Skript" in t for t in menues["Astro-Werkzeuge"]))
                 self.assertIn("Aufnahme", menues)
                 w.open_aufnahme()
                 self.assertTrue(w._aufnahme_dialog.isVisible())

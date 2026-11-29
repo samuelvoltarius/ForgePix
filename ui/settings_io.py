@@ -97,6 +97,10 @@ class SettingsMixin:
             "siril_path": (self.siril_path.setText, self.siril_path.text),
             "cosmicclarity_path": (self.cosmicclarity_path.setText, self.cosmicclarity_path.text),
             "astrometry_key": (self.astrometry_key.setText, self.astrometry_key.text),
+            # Weitere Einstellungen (ui/weitere_optionen.py): Schlüssel „weiter_<schalter>“
+            **(self.weitere_astro.einstellungen("weiter_") if hasattr(self, "weitere_astro") else {}),
+            **(self.weitere_allgemein.einstellungen("weiter_")
+               if hasattr(self, "weitere_allgemein") else {}),
         }
 
     def _save_settings(self):

@@ -8,6 +8,39 @@ Alle nennenswerten Änderungen an ForgePix. Format orientiert an
 
 ## [Unreleased]
 
+### Oberfläche: jede Funktion erreichbar
+
+Abgezählt: 44 von 184 Schaltern der Kommandozeile waren aus der Oberfläche nicht erreichbar.
+
+* **Fehler behoben:** Der GraXpert-Pfad unter „Externe Tools“ wurde gespeichert, aber nie an den
+  Lauf weitergegeben. Die Pipeline suchte GraXpert selbst und fand ein Programm am eigenen Ort
+  nicht.
+* **Astro → Weitere Verarbeitungseinstellungen → „Weitere Einstellungen“:** 17 neue Regler.
+  * Hintergrund-Grenze, Drizzle-Tropfengröße, Ränder abschneiden.
+  * Stern-Schutz und Glättung der Dekonvolution, DDP-Schärfe.
+  * Streifenmuster, Larson-Sekanina mit Kometenkern, Bildformel auf den linearen Stapel.
+  * GraXpert-Entrauschen und -GPU.
+  * Eigene KI-Modelle: aus, experimentell, Stärke, Rechenwerk, Modellordner.
+* **Zusammenrechnen & Ergebnis:** Schärfungs-Radius, KI-Vergrößerung 2×, Arbeitsspeicher-Grenze.
+* **Unberührte Regler erzeugen keinen Schalter.** Der Lauf ist dann genau wie vorher.
+* **Neue Fenster:**
+  * Lucky Imaging mit Anteil, Nachschärfen, Drizzle, Nachbessern und Ausrichtpunkten.
+  * „Siril-Skript ausführen“: zeigt nur die Ordner, die das gewählte Skript braucht.
+* **Ergänzte Fenster:**
+  * Lichtkurve: Beobachterkürzel (vorher stand in jeder AAVSO-Datei „UNKNOWN“) und Helligkeit
+    der Vergleichssterne.
+  * Daumenkino: Bilddauer. Larson-Sekanina: Kometenkern.
+  * PixelMath: Rezeptauswahl und eigene Bildnamen (die Rezepte nennen ihre Bilder Ha, OIII …).
+* **Aufnahme → ForgePix am Teleskop:** „Diesen Rechner zum Aufnahme-Server machen“.
+  * Startet den Server als eigenen Prozess, der das Fenster überlebt.
+  * Das Token geht über die Umgebung, nicht über die Befehlszeile.
+* **Neuer Test `test_gui_abdeckung`:** Jeder Schalter steht in der Oberfläche oder als Ausnahme
+  mit der Stelle, die dieselbe Funktion direkt aufruft (13 Stück). Gegenprobe: Ein entfernter
+  Regler lässt den Test fallen.
+* **`test_gui_verbindung`:** prüft am echten Hauptfenster.
+  * Verstellte Regler kommen in den Argumenten an.
+  * Der Server-Knopf liefert einen Server, mit dem der Client spricht.
+
 ### Sirils mitgelieferte Skripte aus ForgePix aufrufen
 
 * **Neu: `--siril-skript NAME`** (z. B. OSC_Preprocessing) und `--siril-skripte-liste`.
