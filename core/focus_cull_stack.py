@@ -1629,6 +1629,12 @@ def main():
                     help="Pfad zur GraXpert-CLI (sonst automatisch gesucht: /Applications/GraXpert.app …)")
     ap.add_argument("--siril-path", default=None,
                     help="Pfad zu siril-cli (sonst automatisch gesucht)")
+    ap.add_argument("--siril-skript", metavar="NAME", default=None,
+                    help="Eines von Sirils mitgelieferten Skripten laufen lassen (z. B. "
+                         "OSC_Preprocessing): --input = Lights, --dark/--flat/--bias = Ordner. "
+                         "Ergebnis unter --work (Default <input>/../siril_skript)")
+    ap.add_argument("--siril-skripte-liste", action="store_true",
+                    help="Sirils mitgelieferte Skripte mit den Ordnern auflisten, die sie brauchen")
     ap.add_argument("--dark", help="Astro: Master-Dark (Datei) oder Ordner mit Dark-Frames")
     ap.add_argument("--flat", help="Astro: Master-Flat (Datei) oder Ordner mit Flat-Frames")
     ap.add_argument("--bias", help="Astro: Master-Bias (Datei) oder Ordner mit Bias-Frames")
@@ -1799,9 +1805,35 @@ def main():
     os.environ["FORGEPIX_DEBAYER"] = args.astro_debayer
 
     _NUR_AUFLISTEN = ("pixelmath_liste", "filter_liste", "blink", "farbprofil_erstellen",
-                      "aufnahme_server")
+                      "aufnahme_server", "siril_skripte_liste")
     if not args.input and not any(getattr(args, n, False) for n in _NUR_AUFLISTEN):
         ap.error("the following arguments are required: --input")
+
+    if args.siril_skripte_liste:
+        import siril_skripte
+        liste = siril_skripte.skripte(args.siril_path)
+        if not liste:
+            print("Siril oder seine Skripte nicht gefunden.", file=sys.stderr)
+            return 1
+        for s in liste:
+            print("%-32s braucht: %s" % (s["name"], ", ".join(s["ordner"]) or "Bilder im Arbeitsordner"))
+        return 0
+
+    if args.siril_skript:
+        import siril_skripte
+        arbeit = args.work or os.path.join(os.path.dirname(os.path.abspath(args.input)), "siril_skript")
+        quellen = {"lights": args.input, "darks": args.dark, "flats": args.flat, "biases": args.bias}
+        try:
+            skript = siril_skripte.finden(args.siril_skript, args.siril_path)
+            if not skript["ordner"]:
+                quellen = {"bilder": args.input}
+            erg = siril_skripte.ausfuehren(args.siril_skript, arbeit, quellen, args.siril_path)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            print("Siril-Skript: %s" % e, file=sys.stderr)
+            return 1
+        for p in erg:
+            print("RESULT:%s" % p, flush=True)
+        return 0
 
     if getattr(args, "pixelmath_liste", False):
         import pixelmath as _pm
@@ -4388,7 +4420,9 @@ def watch_loop(args, input_dir, work_dir):
 
 if __name__ == "__main__":
     try:
-        main()
+        # Rückgabe weiterreichen: ohne sys.exit endete jedes `return 1` aus main() mit Exit-Code 0
+        # — die Oberfläche meldete dann „Fertig ✓“ zu einem Lauf, der abgesagt hatte.
+        sys.exit(main())
     except ForgePixFehler as e:
         # Erwarteter, behebbarer Fall -> eine verstaendliche Zeile statt einer Traceback-Wand.
         print(f"\nFehler: {e}", file=sys.stderr)

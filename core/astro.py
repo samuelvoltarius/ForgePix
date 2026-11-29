@@ -60,6 +60,23 @@ def detect_bayer(d):
         return "RGGB"
 
 
+def _zeilen_von_oben(d, bayer, header):
+    """FITS mit ROWORDER=BOTTOM-UP richtig herum drehen. Siril schreibt seine Ergebnisse so
+    (gemessen an OSC_Preprocessing, Siril 1.4.2: ohne Drehung stand das Bild auf dem Kopf,
+    Ähnlichkeit zum Einzelbild −0,01, gedreht 0,79). Kamera-Lights (ASI294, Seestar) tragen kein
+    ROWORDER und bleiben unberührt. Bei Bayer-Rohdaten wandert mit der Drehung das Muster: die
+    neue erste Zeile ist die alte letzte; ist deren Nummer ungerade, tauschen die Musterzeilen.
+    Annahme dabei: BAYERPAT beschreibt die Zeilen, wie sie gespeichert sind — so las ForgePix es
+    schon vorher, die Farben bleiben also wie bisher. Eine echte BOTTOM-UP-Rohdatei gab es zum
+    Nachmessen nicht (Siril schreibt seine CFA-Zwischenbilder ohne ROWORDER)."""
+    if str(header.get("ROWORDER", "")).strip().upper() != "BOTTOM-UP":
+        return d, bayer
+    d = np.ascontiguousarray(d[::-1])
+    if d.ndim == 2 and len(bayer) == 4 and (d.shape[0] - 1) % 2 == 1:
+        bayer = bayer[2:] + bayer[:2]
+    return d, bayer
+
+
 def _read_float(path, debayer=True):
     """Bild als float32 (BGR) lesen; lineare Float-FITS behalten ihre Messwerte."""
     ext = os.path.splitext(path)[1].lower()
@@ -100,6 +117,7 @@ def _read_float(path, debayer=True):
             d = np.moveaxis(d, 0, -1)
         elif d.ndim != 2:
             raise ValueError(f"FITS benötigt ein 2D-Bild oder einen RGB-Würfel (3,H,W): {path}")
+        d, bayer = _zeilen_von_oben(d, bayer, header)
         # OSC-Kameras (z. B. Seestar/ASI) liefern Bayer-Rohdaten als 2D-FITS -> debayern = Farbe.
         # Nur ein explizites BAYERPAT rechtfertigt eine CFA-Interpolation.
         if d.ndim == 2:

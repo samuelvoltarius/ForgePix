@@ -8,6 +8,23 @@ Alle nennenswerten Änderungen an ForgePix. Format orientiert an
 
 ## [Unreleased]
 
+### Sirils mitgelieferte Skripte aus ForgePix aufrufen
+
+* **Neu: `--siril-skript NAME`** (z. B. OSC_Preprocessing) und `--siril-skripte-liste`.
+  * ForgePix liest aus dem Skript, welche Ordner es braucht.
+  * Es legt die Ordner an, kopiert Lights, Darks, Flats und Bias hinein und ruft Siril auf.
+  * Fehlt ein Ordner, kommt die Absage vor dem Start, mit Namen.
+* **Gemessen:** OSC_Preprocessing mit 5 echten M27-Lights (ASI294MC Pro) lief in 12–14 s.
+  * Rauschen zur Signalspanne 0,0142 → 0,0063, Faktor 2,25 (erwartet √5 = 2,24).
+  * Bias, Darks und Flats waren künstlich: Zu der Serie gibt es keine echten Flats.
+* **Fehler behoben:** FITS mit `ROWORDER=BOTTOM-UP` standen auf dem Kopf.
+  * Siril schreibt seine Ergebnisse so. Ähnlichkeit zum Einzelbild vorher −0,01, jetzt 0,76.
+  * Bei Bayer-Rohdaten wandert das Muster mit.
+  * Kamera-Lights (ASI294, Seestar) tragen kein ROWORDER und bleiben unberührt.
+* **Fehler behoben:** Die Kommandozeile endete auch nach einer Absage mit Exit-Code 0.
+  * `main()` lief ohne `sys.exit`, und die Oberfläche meldete „Fertig ✓“.
+  * Das betraf jedes `return 1`, etwa „Aufnahme-Server startet nicht“.
+
 ### Aufnahme: ForgePix als Server und Client, PHD2 robust, Kamera und Automatik
 
 * **Neu: ForgePix steuert ForgePix.**

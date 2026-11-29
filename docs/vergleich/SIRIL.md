@@ -84,3 +84,37 @@ einem bekannten Bild ist es 2 dB genauer (30,6 gegen 28,5 dB).
 
 Offen: ASI533MC-Pro-Serie; Messung mit Kalibrierbildern, sobald welche vorliegen
 (`docs/ASTRO_DATEN.md`: bisher keine).
+
+## Sirils eigene Skripte aus ForgePix (29.11.2026)
+
+`python core/focus_cull_stack.py --siril-skripte-liste` zeigt die Skripte, die Siril mitbringt,
+mit den Ordnern, die jedes braucht. `--siril-skript OSC_Preprocessing --input <Lights> --dark …
+--flat … --bias …` legt diese Ordner an, kopiert die Bilder hinein und ruft Siril auf. Die Skripte
+bleiben in Sirils Programmordner; ForgePix kopiert keines.
+
+| Skript (Siril 1.4.2) | braucht |
+|---|---|
+| Mono_Preprocessing, OSC_Preprocessing, OSC_Preprocessing_BayerDrizzle, OSC_Extract_Ha, OSC_Extract_HaOIII | biases, flats, darks, lights |
+| RGB_Composition | drei Bilder (R, G, B) im Arbeitsordner |
+
+**Messung:**
+* OSC_Preprocessing mit 5 echten M27-Lights (ASI294MC Pro, 120 s).
+* Bias, Darks und Flats sind künstlich: Zu dieser Serie gibt es keine echten Flats.
+* Laufzeit 12–14 s.
+* Rauschen zur Signalspanne: Einzelbild 0,0142, Stapel 0,0063. Das ist Faktor 2,25; erwartet sind
+  √5 = 2,24.
+
+**Dabei gefunden:**
+* **Auf dem Kopf:** Siril schreibt das Ergebnis mit `ROWORDER=BOTTOM-UP`, und ForgePix las den
+  Vermerk nicht. Die Ähnlichkeit zum Einzelbild lag bei −0,01, gespiegelt bei 0,79. Jetzt dreht
+  ForgePix solche Dateien beim Lesen: 0,76. Kamera-Lights tragen kein ROWORDER (geprüft an ASI294
+  und Seestar) und bleiben unberührt.
+* **Erfolg als Fehler gemeldet:** Das Ergebnis liegt im Arbeitsordner selbst. Meine erste Suche
+  übersprang genau diesen Ordner.
+* **Fehler als Erfolg gemeldet:** Siril beendet sich auch nach einem gescheiterten Lauf mit 0.
+  ForgePix' Kommandozeile tat das auch: jedes `return 1` endete mit 0, weil `main()` ohne
+  `sys.exit` lief. Die Oberfläche meldete dann „Fertig ✓“.
+
+**Sirils Python-Skripte** laufen unter siril-cli 1.4.2 nicht. Dort gibt es kein Rückgängig, und
+`pyscript` wartet nicht auf das Skript. Siehe `core/siril_pyscript.py`; ForgePix meldet das,
+statt das Eingabebild zurückzugeben.

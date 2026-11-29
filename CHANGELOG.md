@@ -8,6 +8,23 @@ All notable changes to ForgePix. Format based on
 
 ## [Unreleased]
 
+### Run Siril's bundled scripts from ForgePix
+
+* **New: `--siril-skript NAME`** (e.g. OSC_Preprocessing) and `--siril-skripte-liste`.
+  * ForgePix reads from the script which folders it needs.
+  * It creates the folders, copies lights, darks, flats and biases into them and runs Siril.
+  * If a folder is missing, it refuses before starting and names the folder.
+* **Measured:** OSC_Preprocessing with 5 real M27 lights (ASI294MC Pro) ran in 12–14 s.
+  * Noise relative to signal range 0.0142 → 0.0063, factor 2.25 (expected √5 = 2.24).
+  * Biases, darks and flats were synthetic: there are no real flats for this series.
+* **Fixed:** FITS files with `ROWORDER=BOTTOM-UP` were shown upside down.
+  * Siril writes its results that way. Similarity to a single frame was −0.01 before, 0.76 now.
+  * For Bayer raw data the pattern moves along.
+  * Camera lights (ASI294, Seestar) carry no ROWORDER and are unaffected.
+* **Fixed:** The command line exited with code 0 even after refusing.
+  * `main()` ran without `sys.exit`, and the interface reported "Done ✓".
+  * This affected every `return 1`, such as "capture server does not start".
+
 ### Capture: ForgePix as server and client, robust PHD2, camera and automation
 
 * **New: ForgePix controls ForgePix.**
